@@ -1,0 +1,1521 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import QRCode from 'qrcode';
+import { buildGarage } from './garage.js';
+import { PAINTS, getPaintById } from './paints.js';
+import { EngineAudio } from './audio.js';
+import { ExhaustSmoke } from './exhaust.js';
+import {
+  NIGERIAN_STATES,
+  PLATE_STYLES,
+  getStateInfo,
+  sanitizePlateText,
+  generateRandomNigerianPlate,
+  drawNigerianPlate,
+  LicensePlateSystem
+} from './plate.js';
+import { captureShowroomSnapshot } from './snapshot.js';
+import {
+  DEFAULT_STATE,
+  sanitizeRoomId,
+  generateRoomId,
+  ensureRoomState,
+  getRoomRef,
+  getPresenceRef,
+  getShowroomPresenceRef,
+  getConnectedRef,
+  onValue,
+  set,
+  update,
+  onDisconnect
+} from './firebase.js';
+
+// ---------- Car Catalog ----------
+const CARS = [
+  {
+    id: 'panamera',
+    brand: 'PANAMERA',
+    name: 'Porsche Panamera',
+    specs: '4.8L V8 • Custom Finishes & Plates • Live Key Fob',
+    model: '/car.glb',
+    available: true
+  },
+  {
+    id: 'next-slot',
+    brand: 'COMING SOON',
+    name: 'Next Garage Slot',
+    specs: 'Add another compressed .glb to expand the lineup',
+    model: null,
+    available: false
+  }
+];
+let activeCarId = 'panamera';
+
+// ---------- Toast Helper ----------
+const toastEl = document.getElementById('toast');
+const shutterFlash = document.getElementById('shutter-flash');
+let toastTimer = null;
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+// ---------- Title Screen & Car Selector UI ----------
+const titleScreen = document.getElementById('title-screen');
+const selectScreen = document.getElementById('select-screen');
+const enterBtn = document.getElementById('enter-btn');
+const carsBtn = document.getElementById('cars-btn');
+const carGrid = document.getElementById('car-grid');
+const carBrandEl = document.getElementById('car-brand');
+
+function renderCarGrid() {
+  carGrid.innerHTML = '';
+  CARS.forEach((car) => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `car-card${car.id === activeCarId ? ' active' : ''}${!car.available ? ' locked' : ''}`;
+    card.disabled = !car.available;
+    card.innerHTML = `
+      <span class="car-badge">${car.available ? (car.id === activeCarId ? 'Selected' : 'Ready') : 'Locked'}</span>
+      <div class="car-name">${car.name}</div>
+      <div class="car-meta">${car.specs}</div>
+      <div class="car-cta">${car.available ? 'Drive Into Showroom →' : 'Coming Soon'}</div>
+    `;
+    if (car.available) {
+      card.addEventListener('click', () => {
+        activeCarId = car.id;
+        carBrandEl.textContent = car.brand;
+        selectScreen.classList.add('hidden');
+        if (!userMuted) enableAudio();
+        renderCarGrid();
+      });
+    }
+    carGrid.appendChild(card);
+  });
+}
+renderCarGrid();
+
+enterBtn.addEventListener('click', () => {
+  userMuted = false;
+  enableAudio();
+  titleScreen.classList.add('hidden');
+  selectScreen.classList.remove('hidden');
+});
+
+carsBtn.addEventListener('click', () => {
+  selectScreen.classList.remove('hidden');
+});
+
+// ---------- Room Setup ----------
+const params = new URLSearchParams(window.location.search);
+let roomId = sanitizeRoomId(params.get('room'));
+if (!roomId || params.get('room') !== roomId) {
+  roomId = roomId || generateRoomId();
+  const nextUrl = new URL(window.location.href);
+  nextUrl.searchParams.set('room', roomId);
+  window.history.replaceState({}, '', nextUrl.toString());
+}
+
+const remoteUrl = `${window.location.origin}/controller.html?room=${roomId}`;
+document.getElementById('room-label').textContent = roomId;
+document.getElementById('open-remote').href = remoteUrl;
+QRCode.toCanvas(document.getElementById('qr-canvas'), remoteUrl, {
+  width: 148,
+  margin: 1,
+  color: { dark: '#000000', light: '#ffffff' }
+});
+
+const qrCard = document.getElementById('qr-card');
+const recenterBtn = document.getElementById('recenter-btn');
+if (window.innerWidth <= 760) {
+  qrCard.classList.add('hidden');
+}
+document.getElementById('qr-toggle').addEventListener('click', () => {
+  qrCard.classList.toggle('hidden');
+});
+
+// ---------- State ----------
+let state = { ...DEFAULT_STATE };
+let fbOnline = false;
+let roomReady = false;
+let controllerLive = false;
+let wasControllerLive = false;
+let dbError = null;
+let prevEngineOn = false;
+let prevLaunching = false;
+let prevThrottleActive = false;
+let displayRpm = 0;
+let virtualSpeedKmh = 0;
+let wheelOmega = 0;
+let tireRadius = 0.35;
+let doorProgress = 0;
+let doorOpenTime = 0;
+let exteriorLightProgress = 0;
+let dashLightProgress = 0;
+let cabinLightProgress = 0;
+let launchTimer = -1;
+let launchResetTimeout = null;
+let desktopRevving = false;
+let userMuted = false;
+let userInteracting = false;
+let userOrbited = false;
+let activeCamPreset = 'hero';
+let activeSeat = 'driver';
+let interiorLocked = false;
+let targetCamPos = new THREE.Vector3(4.8, 1.5, 4.1);
+let targetLookAt = new THREE.Vector3(0, 0.72, 0);
+let hasAutoCam = true;
+const interiorSeats = {};
+
+// ---------- Paint & Plate Popover Controls ----------
+const paintCard = document.getElementById('paint-card');
+const paintToggle = document.getElementById('paint-toggle');
+const paintDot = document.getElementById('paint-dot');
+const paintNameEl = document.getElementById('paint-name');
+const paintSwatchesEl = document.getElementById('paint-swatches');
+
+const plateCard = document.getElementById('plate-card');
+const plateToggle = document.getElementById('plate-toggle');
+const platePreviewCanvas = document.getElementById('plate-preview');
+const plateStateSelect = document.getElementById('plate-state');
+const plateInput = document.getElementById('plate-input');
+const plateStylesEl = document.getElementById('plate-styles');
+const plateSloganEl = document.getElementById('plate-slogan-label');
+const plateRandomBtn = document.getElementById('plate-random');
+const plateViewRearBtn = document.getElementById('plate-view-rear');
+
+let activePaint = getPaintById(DEFAULT_STATE.color);
+const targetPaintColor = new THREE.Color(activePaint.hex);
+const paintMats = [];
+
+const plateSystem = new LicensePlateSystem();
+let plateSyncTimer = null;
+
+paintToggle.addEventListener('click', () => {
+  plateCard.classList.add('hidden');
+  paintCard.classList.toggle('hidden');
+});
+
+plateToggle.addEventListener('click', () => {
+  paintCard.classList.add('hidden');
+  plateCard.classList.toggle('hidden');
+});
+
+function renderPaintUI() {
+  paintDot.style.background = activePaint.swatch;
+  paintNameEl.textContent = activePaint.name;
+  paintSwatchesEl.querySelectorAll('.swatch-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.paintId === activePaint.id);
+  });
+}
+
+function applyPaint(paintId) {
+  activePaint = getPaintById(paintId);
+  targetPaintColor.set(activePaint.hex);
+  renderPaintUI();
+}
+
+PAINTS.forEach((p) => {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'swatch-btn';
+  btn.dataset.paintId = p.id;
+  btn.title = p.name;
+  btn.ariaLabel = p.name;
+  btn.style.background = p.swatch;
+  btn.addEventListener('click', () => patchRoom({ color: p.id }));
+  paintSwatchesEl.appendChild(btn);
+});
+renderPaintUI();
+
+// Populate Nigerian states dropdown & style buttons
+NIGERIAN_STATES.forEach((st) => {
+  const opt = document.createElement('option');
+  opt.value = st.name;
+  opt.textContent = `${st.name} — ${st.slogan}`;
+  plateStateSelect.appendChild(opt);
+});
+
+PLATE_STYLES.forEach((st) => {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'style-btn';
+  btn.dataset.styleId = st.id;
+  btn.textContent = st.label;
+  btn.addEventListener('click', () => {
+    patchRoom({ plateStyle: st.id });
+  });
+  plateStylesEl.appendChild(btn);
+});
+
+function renderPlateUI() {
+  const stInfo = getStateInfo(state.plateState);
+  const cleanText = sanitizePlateText(state.plateText);
+  const styleId = PLATE_STYLES.some((s) => s.id === state.plateStyle) ? state.plateStyle : 'private';
+
+  plateSloganEl.textContent = stInfo.slogan;
+  if (plateStateSelect.value !== stInfo.name) plateStateSelect.value = stInfo.name;
+  if (document.activeElement !== plateInput) plateInput.value = cleanText;
+
+  plateStylesEl.querySelectorAll('.style-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.styleId === styleId);
+  });
+
+  const payload = { text: cleanText || 'MAHD-01', state: stInfo.name, style: styleId };
+  drawNigerianPlate(platePreviewCanvas, payload);
+  plateSystem.updatePlate(payload);
+}
+
+plateStateSelect.addEventListener('change', () => {
+  patchRoom({ plateState: plateStateSelect.value });
+});
+
+plateInput.addEventListener('input', () => {
+  const clean = sanitizePlateText(plateInput.value);
+  if (plateInput.value !== clean) plateInput.value = clean;
+  state.plateText = clean;
+  renderPlateUI();
+  clearTimeout(plateSyncTimer);
+  plateSyncTimer = setTimeout(() => {
+    patchRoom({ plateText: clean });
+  }, 180);
+});
+
+plateRandomBtn.addEventListener('click', () => {
+  const nextPlate = generateRandomNigerianPlate(state.plateState);
+  plateInput.value = nextPlate;
+  patchRoom({ plateText: nextPlate });
+});
+
+plateViewRearBtn.addEventListener('click', () => {
+  plateCard.classList.add('hidden');
+  setCameraPreset('rear', true);
+});
+
+renderPlateUI();
+
+// ---------- Desktop Quick Controls UI ----------
+const qcLock = document.getElementById('qc-lock');
+const qcLockLabel = document.getElementById('qc-lock-label');
+const qcDoors = document.getElementById('qc-doors');
+const qcLights = document.getElementById('qc-lights');
+const qcEngine = document.getElementById('qc-engine');
+const qcRev = document.getElementById('qc-rev');
+const qcLaunch = document.getElementById('qc-launch');
+
+function renderQuickDock() {
+  qcLockLabel.textContent = state.locked ? 'Unlock' : 'Lock';
+  qcLock.classList.toggle('active', !state.locked);
+
+  qcDoors.disabled = state.locked;
+  qcDoors.classList.toggle('active', state.doorsOpen);
+
+  qcLights.disabled = state.locked;
+  qcLights.classList.toggle('active', state.lightsOn);
+
+  qcEngine.disabled = state.locked;
+  qcEngine.classList.toggle('engine-on', state.engineOn);
+
+  const driveDisabled = !state.engineOn;
+  qcRev.disabled = driveDisabled;
+  qcRev.classList.toggle('revving', state.engineOn && (desktopRevving || (state.throttle || 0) > 0.25));
+
+  qcLaunch.disabled = driveDisabled;
+  qcLaunch.classList.toggle('launch-ready', !driveDisabled);
+  qcLaunch.classList.toggle('active', state.launching || launchTimer >= 0);
+}
+
+function patchRoom(patchData) {
+  if (!engineAudio.enabled && !userMuted) enableAudio();
+  const payload = { ...patchData, updatedAt: Date.now() };
+  applyRoomState({ ...state, ...payload });
+  if (fbOnline && roomReady) {
+    update(getRoomRef(roomId), payload).catch((err) => {
+      dbError = err?.code || 'DB_ERROR';
+      updateConnPill();
+    });
+  }
+}
+
+function toggleLock() {
+  if (state.locked) {
+    patchRoom({ locked: false });
+  } else {
+    clearTimeout(launchResetTimeout);
+    desktopRevving = false;
+    patchRoom({
+      locked: true,
+      doorsOpen: false,
+      lightsOn: false,
+      engineOn: false,
+      throttle: 0,
+      launching: false
+    });
+  }
+}
+
+function toggleDoors() {
+  if (state.locked) return;
+  patchRoom({ doorsOpen: !state.doorsOpen });
+}
+
+function toggleLights() {
+  if (state.locked) return;
+  patchRoom({ lightsOn: !state.lightsOn });
+}
+
+function toggleEngine() {
+  if (state.locked) return;
+  if (state.engineOn) {
+    clearTimeout(launchResetTimeout);
+    desktopRevving = false;
+    patchRoom({ engineOn: false, throttle: 0, launching: false });
+  } else {
+    patchRoom({ engineOn: true });
+  }
+}
+
+function startDesktopRev() {
+  if (!state.engineOn || desktopRevving) return;
+  desktopRevving = true;
+  patchRoom({ throttle: 1 });
+}
+
+function stopDesktopRev() {
+  if (!desktopRevving) return;
+  desktopRevving = false;
+  patchRoom({ throttle: 0 });
+}
+
+function triggerLaunch() {
+  if (!state.engineOn) return;
+  clearTimeout(launchResetTimeout);
+  patchRoom({ launching: true });
+  launchResetTimeout = setTimeout(() => {
+    patchRoom({ launching: false });
+  }, 3300);
+}
+
+qcLock.addEventListener('click', toggleLock);
+qcDoors.addEventListener('click', toggleDoors);
+qcLights.addEventListener('click', toggleLights);
+qcEngine.addEventListener('click', toggleEngine);
+qcLaunch.addEventListener('click', triggerLaunch);
+
+qcRev.addEventListener('pointerdown', (e) => {
+  if (!state.engineOn) return;
+  try { qcRev.setPointerCapture(e.pointerId); } catch {}
+  startDesktopRev();
+});
+qcRev.addEventListener('pointerup', stopDesktopRev);
+qcRev.addEventListener('pointercancel', stopDesktopRev);
+window.addEventListener('blur', stopDesktopRev);
+
+renderQuickDock();
+
+// ---------- Three.js Scene ----------
+const wrap = document.getElementById('canvas-wrap');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0b0c10');
+scene.fog = new THREE.Fog('#0b0c10', 18, 42);
+
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.04, 80);
+camera.position.copy(targetCamPos);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+wrap.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.enablePan = false;
+controls.minDistance = 2.3;
+controls.maxDistance = 7.2;
+controls.minPolarAngle = 0.92;
+controls.maxPolarAngle = Math.PI / 2 - 0.04;
+controls.target.copy(targetLookAt);
+
+controls.addEventListener('start', () => {
+  userInteracting = true;
+  hasAutoCam = false;
+  if (activeCamPreset !== 'interior') {
+    userOrbited = true;
+    recenterBtn.classList.remove('hidden');
+    updateCamRailUI();
+  } else {
+    lockInteriorLookBounds();
+  }
+});
+controls.addEventListener('end', () => {
+  userInteracting = false;
+});
+
+// ---------- Save Studio Snapshot ----------
+const photoBtn = document.getElementById('photo-btn');
+let capturingPhoto = false;
+
+async function takeShowroomPhoto() {
+  if (capturingPhoto) return;
+  capturingPhoto = true;
+  try {
+    shutterFlash.classList.add('flash');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => shutterFlash.classList.remove('flash'));
+    });
+
+    const carObj = CARS.find((c) => c.id === activeCarId) || CARS[0];
+    const { filename } = await captureShowroomSnapshot({
+      renderer,
+      scene,
+      camera,
+      carName: carObj.name,
+      paintName: activePaint.name,
+      plateState: getStateInfo(state.plateState).name,
+      plateText: sanitizePlateText(state.plateText) || 'MAHD-01'
+    });
+    showToast(`Saved ${filename}`);
+  } catch (err) {
+    console.error('Snapshot error:', err);
+    showToast('Could not save photo');
+  } finally {
+    capturingPhoto = false;
+  }
+}
+
+photoBtn.addEventListener('click', takeShowroomPhoto);
+
+// ---------- Camera & Interior Presets ----------
+const camButtons = Array.from(document.querySelectorAll('.cam-btn'));
+const interiorBar = document.getElementById('interior-bar');
+const seatButtons = Array.from(document.querySelectorAll('.int-btn[data-seat]'));
+const intExitBtn = document.getElementById('int-exit');
+
+function updateCamRailUI() {
+  camButtons.forEach((btn) => {
+    btn.classList.toggle('active', !userOrbited && btn.dataset.cam === activeCamPreset);
+  });
+  interiorBar.classList.toggle('hidden', activeCamPreset !== 'interior');
+  seatButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.seat === activeSeat);
+  });
+}
+
+function setExteriorBounds() {
+  interiorLocked = false;
+  controls.enableZoom = true;
+  controls.rotateSpeed = 1.0;
+  controls.minDistance = 2.3;
+  controls.maxDistance = 7.2;
+  controls.minPolarAngle = 0.92;
+  controls.maxPolarAngle = Math.PI / 2 - 0.04;
+}
+
+function setInteriorGlideBounds() {
+  interiorLocked = false;
+  controls.enableZoom = false;
+  controls.rotateSpeed = -0.45;
+  controls.minDistance = 0.05;
+  controls.maxDistance = 12;
+  controls.minPolarAngle = 0.35;
+  controls.maxPolarAngle = Math.PI - 0.35;
+}
+
+function lockInteriorLookBounds() {
+  if (interiorLocked) return;
+  interiorLocked = true;
+  controls.enableZoom = false;
+  controls.rotateSpeed = -0.45;
+  controls.minDistance = 0.08;
+  controls.maxDistance = 0.16;
+  controls.minPolarAngle = 0.42;
+  controls.maxPolarAngle = Math.PI - 0.42;
+}
+
+function setInteriorSeat(seatId) {
+  activeSeat = seatId;
+  activeCamPreset = 'interior';
+  userOrbited = false;
+  hasAutoCam = true;
+  recenterBtn.classList.add('hidden');
+  setInteriorGlideBounds();
+
+  const seat = interiorSeats[seatId] || interiorSeats.driver;
+  if (seat) {
+    targetCamPos.copy(seat.pos);
+    const dir = new THREE.Vector3().subVectors(seat.lookAt, seat.pos).normalize();
+    targetLookAt.copy(seat.pos).addScaledVector(dir, 0.12);
+  } else {
+    targetCamPos
+      .copy(forwardDir).multiplyScalar(-0.18)
+      .addScaledVector(rightDir, -0.36)
+      .add(new THREE.Vector3(0, 1.12, 0));
+    targetLookAt.copy(targetCamPos).addScaledVector(forwardDir, 0.12);
+  }
+
+  updateCamRailUI();
+}
+
+function setCameraPreset(mode, isUserChoice = false) {
+  if (mode === 'interior') {
+    setInteriorSeat(activeSeat || 'driver');
+    return;
+  }
+
+  hasAutoCam = true;
+  if (isUserChoice) {
+    activeCamPreset = mode;
+    userOrbited = false;
+    recenterBtn.classList.add('hidden');
+  }
+
+  setExteriorBounds();
+
+  if (mode === 'front') {
+    targetCamPos
+      .copy(forwardDir).multiplyScalar(4.8)
+      .addScaledVector(rightDir, 0.25)
+      .add(new THREE.Vector3(0, 1.02, 0));
+    targetLookAt.set(0, 0.58, 0);
+  } else if (mode === 'side') {
+    targetCamPos
+      .copy(forwardDir).multiplyScalar(0.0)
+      .addScaledVector(rightDir, 5.4)
+      .add(new THREE.Vector3(0, 1.15, 0));
+    targetLookAt.set(0, 0.68, 0);
+  } else if (mode === 'rear') {
+    targetCamPos
+      .copy(forwardDir).multiplyScalar(-4.5)
+      .addScaledVector(rightDir, -1.65)
+      .add(new THREE.Vector3(0, 1.02, 0));
+    targetLookAt
+      .copy(forwardDir).multiplyScalar(-1.3)
+      .add(new THREE.Vector3(0, 0.54, 0));
+  } else if (mode === 'doors') {
+    targetCamPos
+      .copy(forwardDir).multiplyScalar(3.5)
+      .addScaledVector(rightDir, 4.6)
+      .add(new THREE.Vector3(0, 1.9, 0));
+    targetLookAt.set(0, 0.72, 0);
+  } else if (mode === 'rev') {
+    targetCamPos
+      .copy(forwardDir).multiplyScalar(-0.4)
+      .addScaledVector(rightDir, 5.2)
+      .add(new THREE.Vector3(0, 1.22, 0));
+    targetLookAt.set(0, 0.65, 0);
+  } else {
+    targetCamPos
+      .copy(forwardDir).multiplyScalar(4.8)
+      .addScaledVector(rightDir, 4.1)
+      .add(new THREE.Vector3(0, 1.5, 0));
+    targetLookAt.set(0, 0.72, 0);
+  }
+
+  updateCamRailUI();
+}
+
+camButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setCameraPreset(btn.dataset.cam, true);
+  });
+});
+
+seatButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setInteriorSeat(btn.dataset.seat);
+  });
+});
+
+intExitBtn.addEventListener('click', () => {
+  setCameraPreset('hero', true);
+});
+
+function recenterCamera() {
+  userOrbited = false;
+  recenterBtn.classList.add('hidden');
+  if (activeCamPreset === 'interior') {
+    setInteriorSeat(activeSeat);
+  } else if (activeCamPreset !== 'hero') {
+    setCameraPreset(activeCamPreset, true);
+  } else if (launchTimer >= 0 || (state.throttle || 0) > 0.25) {
+    setCameraPreset('rev');
+  } else if (state.doorsOpen) {
+    setCameraPreset('doors');
+  } else {
+    setCameraPreset('hero', true);
+  }
+}
+recenterBtn.addEventListener('click', recenterCamera);
+wrap.addEventListener('dblclick', recenterCamera);
+
+// Keyboard shortcuts (safely disabled while typing in Plate Editor)
+function isOverlayOpen() {
+  return !titleScreen.classList.contains('hidden') || !selectScreen.classList.contains('hidden');
+}
+
+function isTypingInField() {
+  const tag = document.activeElement?.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
+window.addEventListener('keydown', (e) => {
+  if (isOverlayOpen() || isTypingInField() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'KeyU') toggleLock();
+  else if (e.code === 'KeyD') toggleDoors();
+  else if (e.code === 'KeyL') toggleLights();
+  else if (e.code === 'KeyE') toggleEngine();
+  else if (e.code === 'KeyF') triggerLaunch();
+  else if (e.code === 'KeyP') takeShowroomPhoto();
+  else if (e.code === 'Digit1') setCameraPreset('hero', true);
+  else if (e.code === 'Digit2') setCameraPreset('front', true);
+  else if (e.code === 'Digit3') setCameraPreset('side', true);
+  else if (e.code === 'Digit4') setCameraPreset('rear', true);
+  else if (e.code === 'Digit5') setCameraPreset('interior', true);
+  else if (e.code === 'Escape' && activeCamPreset === 'interior') setCameraPreset('hero', true);
+  else if (e.code === 'Space') {
+    e.preventDefault();
+    startDesktopRev();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space' && !isTypingInField()) stopDesktopRev();
+});
+
+// Studio Environment HDRI
+const pmrem = new THREE.PMREMGenerator(renderer);
+new RGBELoader().load(
+  '/studio.hdr',
+  (hdr) => {
+    hdr.mapping = THREE.EquirectangularReflectionMapping;
+    scene.environment = pmrem.fromEquirectangular(hdr).texture;
+    hdr.dispose();
+    pmrem.dispose();
+  },
+  undefined,
+  () => {
+    console.warn('Could not load studio.hdr; using fallback lights.');
+  }
+);
+
+// Architectural Garage Environment + Exhaust Smoke System
+const garage = buildGarage(scene, renderer);
+const exhaustSmoke = new ExhaustSmoke(scene, 96);
+
+// Garage Lighting Rig
+const keyLight = new THREE.DirectionalLight('#ffffff', 1.85);
+keyLight.position.set(3.5, 5.6, 4.5);
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight('#c5d4f0', 1.15);
+fillLight.position.set(-5.5, 4.0, 3.5);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight('#f4ebdc', 1.75);
+rimLight.position.set(-2.5, 4.8, -6.5);
+scene.add(rimLight);
+
+const hemiLight = new THREE.HemisphereLight('#d6deee', '#15171e', 0.72);
+scene.add(hemiLight);
+
+function makeRadialTexture(innerColor, outerColor) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 124);
+  g.addColorStop(0, innerColor);
+  g.addColorStop(1, outerColor);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
+}
+
+const whiteGlowTex = makeRadialTexture('rgba(255,255,255,0.95)', 'rgba(190,220,255,0)');
+const redGlowTex = makeRadialTexture('rgba(255,40,30,0.95)', 'rgba(255,0,0,0)');
+
+// Car Container + Warm Interior Dome Light
+const carGroup = new THREE.Group();
+scene.add(carGroup);
+
+const cabinDomeLight = new THREE.PointLight('#fff1dc', 0, 3.6, 1.5);
+cabinDomeLight.position.set(0, 1.24, 0);
+carGroup.add(cabinDomeLight);
+
+let doorMixer = null;
+let doorClip = null;
+let doorAction = null;
+const headlightMats = [];
+const taillightMats = [];
+const gaugeMats = [];
+const headlightSprites = [];
+const taillightSprites = [];
+const headSpotLights = [];
+const tailPointLights = [];
+const wheelNodes = [];
+let tachoNeedle = null;
+let speedoNeedle = null;
+let forwardDir = new THREE.Vector3(0, 0, -1);
+let rightDir = new THREE.Vector3(1, 0, 0);
+
+// Load Porsche Panamera GLB in background
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+
+const loaderFill = document.getElementById('loader-fill');
+const loaderText = document.getElementById('loader-text');
+
+loader.load(
+  '/car.glb',
+  (gltf) => {
+    const model = gltf.scene;
+
+    const rawBox = new THREE.Box3().setFromObject(model);
+    const rawSize = rawBox.getSize(new THREE.Vector3());
+    const maxLen = Math.max(rawSize.x, rawSize.z);
+    const scaleFactor = maxLen > 0 ? 4.8 / maxLen : 1;
+    model.scale.setScalar(scaleFactor);
+    model.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.x -= center.x;
+    model.position.z -= center.z;
+    model.position.y -= box.min.y;
+    model.updateMatrixWorld(true);
+
+    carGroup.add(model);
+
+    const headL = new THREE.Box3();
+    const headR = new THREE.Box3();
+    const tailL = new THREE.Box3();
+    const tailR = new THREE.Box3();
+    const steerBox = new THREE.Box3();
+    const seatFLBox = new THREE.Box3();
+    const seatFRBox = new THREE.Box3();
+    const seatRearBox = new THREE.Box3();
+    const matCache = new Map();
+    const rawWheelObjs = [];
+    const doorNodeMap = {};
+    const orphanDoorMeshes = [];
+
+    function getStyledMat(origMat, category, configure) {
+      const key = `${category}:${origMat.uuid}`;
+      if (matCache.has(key)) return matCache.get(key);
+      const cloned = origMat.clone();
+      configure(cloned);
+      matCache.set(key, cloned);
+      return cloned;
+    }
+
+    model.traverse((obj) => {
+      const objName = obj.name || '';
+      const n = objName.toLowerCase();
+
+      const doorMatch = !obj.isMesh && objName.match(/^pan_door_(FL|FR|RL|RR)$/i);
+      if (doorMatch) {
+        doorNodeMap[doorMatch[1].toUpperCase()] = obj;
+      }
+
+      if (!obj.isMesh && /^(tire_01a_19x9_40|pan_wheel192)(\.?\d+)?$/i.test(objName)) {
+        rawWheelObjs.push(obj);
+        if (/^tire_01a_19x9_40/i.test(objName)) {
+          const tb = new THREE.Box3().setFromObject(obj);
+          const measured = (tb.max.y - tb.min.y) / 2;
+          if (measured > 0.15) tireRadius = measured;
+        }
+      }
+
+      if (!obj.isMesh && n === 'pan_needle_tacho') {
+        tachoNeedle = { obj, baseQuat: obj.quaternion.clone() };
+      }
+      if (!obj.isMesh && n === 'pan_needle_speedo') {
+        speedoNeedle = { obj, baseQuat: obj.quaternion.clone() };
+      }
+
+      if (!obj.isMesh) return;
+      const pn = (obj.parent?.name || '').toLowerCase();
+      const fullName = `${pn} ${n}`;
+
+      const orphanMatch = fullName.match(/pan_door_(fl|fr|rl|rr)\.?0*([1-9]\d*)/i);
+      if (orphanMatch) {
+        orphanDoorMeshes.push({ side: orphanMatch[1].toUpperCase(), mesh: obj });
+      }
+
+      if (fullName.includes('pan_headlight_l')) headL.expandByObject(obj);
+      if (fullName.includes('pan_headlight_r')) headR.expandByObject(obj);
+      if (fullName.includes('pan_taillight_l')) tailL.expandByObject(obj);
+      if (fullName.includes('pan_taillight_r')) tailR.expandByObject(obj);
+      if (fullName.includes('pan_steer')) steerBox.expandByObject(obj);
+      if (fullName.includes('pan_seat_fl')) seatFLBox.expandByObject(obj);
+      if (fullName.includes('pan_seat_fr')) seatFRBox.expandByObject(obj);
+      if (fullName.includes('pan_seats_r')) seatRearBox.expandByObject(obj);
+
+      if (!obj.material) return;
+      const isArr = Array.isArray(obj.material);
+      const mats = isArr ? obj.material : [obj.material];
+
+      mats.forEach((origMat, idx) => {
+        const matName = (origMat.name || '').toLowerCase();
+        let nextMat = null;
+
+        if (matName.includes('pan_paint')) {
+          nextMat = getStyledMat(origMat, 'paint', (m) => {
+            m.color = new THREE.Color(activePaint.hex);
+            m.roughness = activePaint.roughness;
+            m.metalness = activePaint.metalness;
+            m.envMapIntensity = activePaint.env;
+            paintMats.push(m);
+          });
+        } else if (fullName.includes('pan_wheel') && matName.includes('etk800')) {
+          nextMat = getStyledMat(origMat, 'wheel', (m) => {
+            m.color = new THREE.Color('#272930');
+            m.roughness = 0.30;
+            m.metalness = 0.88;
+            m.envMapIntensity = 1.3;
+          });
+        } else if (fullName.includes('pan_caliper')) {
+          nextMat = getStyledMat(origMat, 'caliper', (m) => {
+            m.color = new THREE.Color('#b91c1c');
+            m.roughness = 0.32;
+            m.metalness = 0.35;
+          });
+        } else if (fullName.includes('pan_brakedisc')) {
+          nextMat = getStyledMat(origMat, 'disc', (m) => {
+            m.color = new THREE.Color('#8e939c');
+            m.roughness = 0.32;
+            m.metalness = 0.9;
+          });
+        } else if (matName.includes('tire')) {
+          nextMat = getStyledMat(origMat, 'tire', (m) => {
+            m.color = new THREE.Color('#111215');
+            m.roughness = 0.92;
+            m.metalness = 0.0;
+          });
+        } else if (matName.includes('wheel_42a')) {
+          nextMat = getStyledMat(origMat, 'trim', (m) => {
+            m.color = new THREE.Color('#737780');
+            m.roughness = 0.28;
+            m.metalness = 0.85;
+          });
+        } else if (matName.includes('etk800_gauges')) {
+          nextMat = getStyledMat(origMat, 'gauge', (m) => {
+            m.emissive = new THREE.Color('#f8fafc');
+            m.emissiveIntensity = 0;
+            gaugeMats.push(m);
+          });
+        } else if (matName.includes('sunburst_glass')) {
+          if (fullName.includes('headlightglass')) {
+            nextMat = getStyledMat(origMat, 'hglass', (m) => {
+              m.color = new THREE.Color('#ffffff');
+              m.transparent = true;
+              m.opacity = 0.14;
+              m.roughness = 0.04;
+              m.metalness = 0.15;
+            });
+          } else {
+            nextMat = getStyledMat(origMat, 'glass', (m) => {
+              m.color = new THREE.Color('#0e1015');
+              m.transparent = true;
+              m.opacity = 0.48;
+              m.roughness = 0.06;
+              m.metalness = 0.25;
+            });
+          }
+        } else if (matName.includes('pan_linz') || matName.includes('pan_hod')) {
+          nextMat = getStyledMat(origMat, 'head', (m) => {
+            m.emissive = new THREE.Color('#eef5ff');
+            m.emissiveIntensity = 0;
+            m.toneMapped = false;
+            headlightMats.push(m);
+          });
+        } else if (matName.includes('pan_tail') || matName.includes('pan_break') || matName.includes('pan_red')) {
+          nextMat = getStyledMat(origMat, 'tail', (m) => {
+            m.emissive = new THREE.Color('#ff1e16');
+            m.emissiveIntensity = 0;
+            m.toneMapped = false;
+            taillightMats.push(m);
+          });
+        }
+
+        if (nextMat) {
+          if (isArr) obj.material[idx] = nextMat;
+          else obj.material = nextMat;
+        }
+      });
+    });
+
+    model.updateMatrixWorld(true);
+    orphanDoorMeshes.forEach(({ side, mesh }) => {
+      const doorNode = doorNodeMap[side];
+      if (!doorNode) return;
+      let p = mesh.parent;
+      let alreadyChild = false;
+      while (p) {
+        if (p === doorNode) {
+          alreadyChild = true;
+          break;
+        }
+        p = p.parent;
+      }
+      if (!alreadyChild) {
+        doorNode.attach(mesh);
+      }
+    });
+
+    if (!headL.isEmpty() && !tailL.isEmpty()) {
+      const hC = headL.getCenter(new THREE.Vector3());
+      const tC = tailL.getCenter(new THREE.Vector3());
+      const dir = new THREE.Vector3().subVectors(hC, tC);
+      dir.y = 0;
+      if (dir.lengthSq() > 0.1) {
+        forwardDir.copy(dir.normalize());
+        rightDir.set(-forwardDir.z, 0, forwardDir.x).normalize();
+      }
+    }
+
+    // Align garage, mount twin exhaust emitters, and mount front & rear 3D Nigerian plates
+    garage.group.rotation.y = Math.atan2(forwardDir.x, forwardDir.z);
+    exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR);
+    plateSystem.attachToCar(carGroup, model, forwardDir);
+
+    const steerCenter = !steerBox.isEmpty()
+      ? steerBox.getCenter(new THREE.Vector3())
+      : new THREE.Vector3().addScaledVector(forwardDir, 0.36).addScaledVector(rightDir, -0.36).add(new THREE.Vector3(0, 0.85, 0));
+
+    const driverLat = steerCenter.dot(rightDir);
+    const gaugeTarget = new THREE.Vector3();
+    if (tachoNeedle) {
+      tachoNeedle.obj.getWorldPosition(gaugeTarget);
+    } else {
+      gaugeTarget.copy(steerCenter).addScaledVector(forwardDir, 0.35).add(new THREE.Vector3(0, 0.06, 0));
+    }
+
+    const eyeY = Math.min(1.18, steerCenter.y + 0.21);
+    const driverPos = steerCenter.clone().addScaledVector(forwardDir, -0.50);
+    driverPos.y = eyeY;
+
+    const consolePos = new THREE.Vector3()
+      .addScaledVector(forwardDir, steerCenter.dot(forwardDir) - 0.68)
+      .add(new THREE.Vector3(0, eyeY + 0.04, 0));
+    const consoleLook = new THREE.Vector3()
+      .addScaledVector(forwardDir, steerCenter.dot(forwardDir) + 0.25)
+      .add(new THREE.Vector3(0, steerCenter.y - 0.08, 0));
+
+    const passLat = !seatFRBox.isEmpty() ? seatFRBox.getCenter(new THREE.Vector3()).dot(rightDir) : -driverLat;
+    const passPos = new THREE.Vector3()
+      .addScaledVector(forwardDir, steerCenter.dot(forwardDir) - 0.50)
+      .addScaledVector(rightDir, passLat)
+      .add(new THREE.Vector3(0, eyeY, 0));
+    const passLook = gaugeTarget.clone().addScaledVector(rightDir, -driverLat * 0.45);
+
+    const rearBaseFwd = !seatRearBox.isEmpty()
+      ? seatRearBox.getCenter(new THREE.Vector3()).dot(forwardDir) + 0.14
+      : steerCenter.dot(forwardDir) - 1.12;
+    const rearPos = new THREE.Vector3()
+      .addScaledVector(forwardDir, rearBaseFwd)
+      .addScaledVector(rightDir, -driverLat * 0.25)
+      .add(new THREE.Vector3(0, eyeY + 0.04, 0));
+    const rearLook = new THREE.Vector3()
+      .addScaledVector(forwardDir, steerCenter.dot(forwardDir) + 0.65)
+      .add(new THREE.Vector3(0, steerCenter.y + 0.04, 0));
+
+    interiorSeats.driver = { pos: driverPos, lookAt: gaugeTarget };
+    interiorSeats.console = { pos: consolePos, lookAt: consoleLook };
+    interiorSeats.passenger = { pos: passPos, lookAt: passLook };
+    interiorSeats.rear = { pos: rearPos, lookAt: rearLook };
+
+    cabinDomeLight.position
+      .copy(forwardDir).multiplyScalar(steerCenter.dot(forwardDir) - 0.45)
+      .add(new THREE.Vector3(0, Math.min(1.24, eyeY + 0.12), 0));
+
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    const spinAxisWorld = new THREE.Vector3().crossVectors(worldUp, forwardDir).normalize();
+    const worldQ = new THREE.Quaternion();
+
+    rawWheelObjs.forEach((obj) => {
+      obj.updateWorldMatrix(true, false);
+      obj.getWorldQuaternion(worldQ);
+      const localAxis = spinAxisWorld.clone().applyQuaternion(worldQ.clone().invert()).normalize();
+      if (obj.matrixWorld.determinant() < 0) localAxis.negate();
+      wheelNodes.push({ obj, localAxis });
+    });
+
+    [headL, headR].forEach((b) => {
+      if (b.isEmpty()) return;
+      const pos = b.getCenter(new THREE.Vector3()).addScaledVector(forwardDir, 0.08);
+
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: whiteGlowTex,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0
+      }));
+      sprite.position.copy(pos);
+      sprite.scale.set(0.5, 0.34, 1);
+      carGroup.add(sprite);
+      headlightSprites.push(sprite);
+
+      const spot = new THREE.SpotLight('#eef5ff', 0, 16, Math.PI / 5.8, 0.65, 1.45);
+      spot.position.copy(pos);
+      const tgt = new THREE.Object3D();
+      tgt.position.copy(pos).addScaledVector(forwardDir, 8.5);
+      tgt.position.y = 0.45;
+      carGroup.add(tgt);
+      spot.target = tgt;
+      carGroup.add(spot);
+      headSpotLights.push(spot);
+    });
+
+    [tailL, tailR].forEach((b) => {
+      if (b.isEmpty()) return;
+      const pos = b.getCenter(new THREE.Vector3()).addScaledVector(forwardDir, -0.08);
+
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: redGlowTex,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0
+      }));
+      sprite.position.copy(pos);
+      sprite.scale.set(0.52, 0.22, 1);
+      carGroup.add(sprite);
+      taillightSprites.push(sprite);
+
+      const pl = new THREE.PointLight('#ff1a1a', 0, 2.8, 2);
+      pl.position.copy(pos).addScaledVector(forwardDir, -0.18);
+      carGroup.add(pl);
+      tailPointLights.push(pl);
+    });
+
+    if (gltf.animations && gltf.animations.length > 0) {
+      doorClip = gltf.animations.find((c) => c.name.toLowerCase().includes('door')) || gltf.animations[0];
+      doorMixer = new THREE.AnimationMixer(model);
+      doorAction = doorMixer.clipAction(doorClip);
+      doorAction.loop = THREE.LoopRepeat;
+      doorAction.play();
+
+      doorOpenTime = Math.max(0.01, doorClip.duration - 0.01);
+
+      const animatedNodes = new Set();
+      doorClip.tracks.forEach((track) => {
+        const parsed = THREE.PropertyBinding.parseTrackName(track.name);
+        const node = THREE.PropertyBinding.findNode(model, parsed.nodeName);
+        if (node) animatedNodes.add(node);
+      });
+
+      const nodeList = Array.from(animatedNodes);
+      if (nodeList.length > 0 && doorClip.duration > 0.05) {
+        doorMixer.setTime(0);
+        const restQuats = nodeList.map((n) => n.quaternion.clone());
+        const restPos = nodeList.map((n) => n.position.clone());
+        const maxT = doorClip.duration - 0.01;
+        const samples = 120;
+        const scores = [];
+        let maxScore = 0;
+
+        for (let i = 0; i <= samples; i++) {
+          const t = (i / samples) * maxT;
+          doorMixer.setTime(t);
+          let score = 0;
+          for (let j = 0; j < nodeList.length; j++) {
+            const dot = Math.min(1, Math.abs(nodeList[j].quaternion.dot(restQuats[j])));
+            score += (1 - dot) * 10 + nodeList[j].position.distanceTo(restPos[j]);
+          }
+          scores.push({ t, score });
+          if (score > maxScore) maxScore = score;
+        }
+
+        if (maxScore > 0.001) {
+          const peak = scores.find((s) => s.score >= maxScore * 0.98);
+          if (peak) doorOpenTime = peak.t;
+        }
+        doorMixer.setTime(0);
+      }
+    }
+
+    setCameraPreset('hero', true);
+    camera.position.copy(targetCamPos);
+    controls.target.copy(targetLookAt);
+
+    loaderFill.style.width = '100%';
+    loaderText.textContent = 'Showroom Ready';
+  },
+  (xhr) => {
+    if (xhr.total > 0) {
+      const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+      loaderFill.style.width = `${pct}%`;
+      loaderText.textContent = `Loading Showroom ${pct}%`;
+    } else {
+      const mb = (xhr.loaded / 1048576).toFixed(1);
+      loaderText.textContent = `Loading ${mb} MB...`;
+    }
+  },
+  (err) => {
+    console.error('GLB Load Error:', err);
+    loaderText.textContent = 'Failed to load public/car.glb';
+  }
+);
+
+// ---------- Seamless Crossfade Engine Audio ----------
+const engineAudio = new EngineAudio();
+const soundBtn = document.getElementById('sound-btn');
+
+function updateSoundBtn() {
+  if (!engineAudio.enabled && state.engineOn) {
+    soundBtn.textContent = 'Tap for Sound';
+    soundBtn.classList.add('attention');
+  } else if (engineAudio.enabled) {
+    soundBtn.textContent = 'Sound On';
+    soundBtn.classList.remove('attention');
+  } else {
+    soundBtn.textContent = 'Sound Off';
+    soundBtn.classList.remove('attention');
+  }
+}
+
+async function enableAudio() {
+  try {
+    await engineAudio.enable();
+    updateSoundBtn();
+    updateHudText();
+  } catch (err) {
+    console.warn('Audio init warning:', err);
+    soundBtn.textContent = 'Audio Err';
+  }
+}
+
+soundBtn.addEventListener('click', () => {
+  if (!engineAudio.enabled) {
+    userMuted = false;
+    enableAudio();
+  } else {
+    userMuted = true;
+    engineAudio.disable();
+    updateSoundBtn();
+    updateHudText();
+  }
+});
+
+// ---------- HUD Updates ----------
+const statusTitleEl = document.getElementById('status-title');
+const statusSubEl = document.getElementById('status-sub');
+const speedValueEl = document.getElementById('speed-value');
+const rpmValueEl = document.getElementById('rpm-value');
+const rpmFillEl = document.getElementById('rpm-fill');
+const connDot = document.getElementById('conn-dot');
+const connLabel = document.getElementById('conn-label');
+
+function updateConnPill() {
+  connDot.classList.remove('live', 'offline');
+  if (dbError) {
+    connDot.classList.add('offline');
+    connLabel.textContent = 'DB Denied';
+  } else if (!fbOnline) {
+    connDot.classList.add('offline');
+    connLabel.textContent = 'Offline';
+  } else if (controllerLive) {
+    connDot.classList.add('live');
+    connLabel.textContent = 'Phone Live';
+  } else {
+    connLabel.textContent = 'Waiting';
+  }
+}
+
+function updateHudText() {
+  if (state.locked) {
+    statusTitleEl.textContent = 'Locked.';
+    statusSubEl.textContent = controllerLive
+      ? 'Unlock from the dock above or your phone key.'
+      : 'Unlock using the controls above or scan the QR code with your phone.';
+  } else if (state.launching || launchTimer >= 0) {
+    statusTitleEl.textContent = 'Launching.';
+    statusSubEl.textContent = !engineAudio.enabled
+      ? 'Click "Tap for Sound" above to hear the engine.'
+      : 'Hold tight.';
+  } else if (state.engineOn) {
+    statusTitleEl.textContent = 'Running.';
+    statusSubEl.textContent = !engineAudio.enabled
+      ? 'Click "Tap for Sound" above to hear the engine.'
+      : 'Hold Rev (or Spacebar) to rev the V8, then hit Launch.';
+  } else {
+    statusTitleEl.textContent = 'Unlocked.';
+    statusSubEl.textContent = 'Customize paint & plate, open doors, or press Save Photo (P).';
+  }
+}
+
+// Unified state transition handler
+function applyRoomState(next) {
+  const prevDoors = state.doorsOpen;
+  state = { ...DEFAULT_STATE, ...next };
+
+  applyPaint(state.color);
+  renderPlateUI();
+
+  if (state.engineOn && !prevEngineOn) {
+    engineAudio.playIgnition();
+  } else if (!state.engineOn && prevEngineOn) {
+    engineAudio.stop();
+    launchTimer = -1;
+    desktopRevving = false;
+  }
+  prevEngineOn = state.engineOn;
+
+  const autoCamAllowed = activeCamPreset === 'hero' && !userOrbited;
+
+  if (state.launching && !prevLaunching && state.engineOn) {
+    launchTimer = 0;
+    if (autoCamAllowed) setCameraPreset('rev');
+  }
+  prevLaunching = state.launching;
+
+  const throttleActive = state.engineOn && (state.throttle || 0) > 0.25;
+  if (throttleActive && !prevThrottleActive && autoCamAllowed) {
+    setCameraPreset('rev');
+  } else if (!throttleActive && prevThrottleActive && launchTimer < 0 && autoCamAllowed) {
+    setCameraPreset(state.doorsOpen ? 'doors' : 'hero');
+  }
+  prevThrottleActive = throttleActive;
+
+  if (state.doorsOpen !== prevDoors && autoCamAllowed) {
+    setCameraPreset(state.doorsOpen ? 'doors' : 'hero');
+  }
+
+  updateSoundBtn();
+  updateHudText();
+  renderQuickDock();
+}
+
+// ---------- Firebase Presence & Realtime Listener ----------
+const showroomPresenceRef = getShowroomPresenceRef(roomId);
+window.addEventListener('beforeunload', () => {
+  set(showroomPresenceRef, false).catch(() => {});
+});
+
+onValue(getConnectedRef(), (snap) => {
+  fbOnline = snap.val() === true;
+  if (fbOnline) {
+    onDisconnect(showroomPresenceRef).set(false).catch(() => {});
+    set(showroomPresenceRef, true).catch((err) => {
+      dbError = err?.code || 'ERROR';
+      updateConnPill();
+    });
+  }
+  updateConnPill();
+});
+
+ensureRoomState(roomId)
+  .then(() => {
+    roomReady = true;
+    onValue(
+      getRoomRef(roomId),
+      (snap) => {
+        const next = snap.val();
+        if (!next) return;
+        applyRoomState(next);
+      },
+      (err) => {
+        dbError = err?.code || 'PERMISSION_DENIED';
+        updateConnPill();
+      }
+    );
+
+    onValue(getPresenceRef(roomId), (snap) => {
+      controllerLive = snap.val() === true;
+      if (controllerLive && !wasControllerLive) {
+        qrCard.classList.add('hidden');
+      } else if (!controllerLive && wasControllerLive && window.innerWidth > 760) {
+        qrCard.classList.remove('hidden');
+      }
+      wasControllerLive = controllerLive;
+      updateConnPill();
+      updateHudText();
+    });
+  })
+  .catch((err) => {
+    dbError = err?.code || 'DB_ERROR';
+    updateConnPill();
+  });
+
+// ---------- Render Loop ----------
+const clock = new THREE.Clock();
+const localZAxis = new THREE.Vector3(0, 0, 1);
+const needleDeltaQ = new THREE.Quaternion();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, clock.getDelta());
+
+  if (paintMats.length > 0) {
+    const blend = Math.min(1, dt * 8);
+    paintMats.forEach((m) => {
+      m.color.lerp(targetPaintColor, blend);
+      m.roughness = THREE.MathUtils.lerp(m.roughness, activePaint.roughness, blend);
+      m.metalness = THREE.MathUtils.lerp(m.metalness, activePaint.metalness, blend);
+      m.envMapIntensity = THREE.MathUtils.lerp(m.envMapIntensity, activePaint.env, blend);
+    });
+  }
+
+  let targetRpm = 0;
+  let targetSpeed = 0;
+
+  if (state.engineOn) {
+    if (launchTimer >= 0) {
+      launchTimer += dt;
+      if (launchTimer < 0.6) {
+        targetRpm = 4900 + Math.sin(launchTimer * 48) * 320;
+        targetSpeed = 0;
+      } else if (launchTimer < 1.85) {
+        const t = (launchTimer - 0.6) / 1.25;
+        targetRpm = THREE.MathUtils.lerp(4900, 8250, t);
+        targetSpeed = THREE.MathUtils.lerp(0, 108, t);
+      } else if (launchTimer < 2.05) {
+        const t = (launchTimer - 1.85) / 0.2;
+        targetRpm = 5700;
+        targetSpeed = THREE.MathUtils.lerp(108, 114, t);
+      } else if (launchTimer < 3.25) {
+        const t = (launchTimer - 2.05) / 1.2;
+        targetRpm = THREE.MathUtils.lerp(5700, 7900, t);
+        targetSpeed = THREE.MathUtils.lerp(114, 178, t);
+      } else {
+        launchTimer = -1;
+        if (activeCamPreset === 'hero' && !userOrbited) {
+          setCameraPreset(state.doorsOpen ? 'doors' : 'hero');
+        }
+        updateHudText();
+        renderQuickDock();
+      }
+    } else {
+      const idleJitter = Math.sin(clock.elapsedTime * 14) * 35;
+      targetRpm = 1850 + (state.throttle || 0) * 6350 + idleJitter;
+      targetSpeed = 0;
+    }
+  } else {
+    launchTimer = -1;
+    targetSpeed = 0;
+  }
+
+  displayRpm = THREE.MathUtils.lerp(
+    displayRpm,
+    targetRpm,
+    Math.min(1, dt * (targetRpm > displayRpm ? 8 : 4.5))
+  );
+  virtualSpeedKmh = THREE.MathUtils.lerp(
+    virtualSpeedKmh,
+    targetSpeed,
+    Math.min(1, dt * (targetSpeed > virtualSpeedKmh ? 6 : 1.4))
+  );
+
+  const cleanRpm = Math.max(0, Math.round(displayRpm));
+  const cleanSpeed = Math.max(0, Math.round(virtualSpeedKmh));
+  const rpmNorm = Math.min(1, Math.max(0, (cleanRpm - 1800) / 6400));
+
+  rpmValueEl.textContent = cleanRpm.toLocaleString();
+  speedValueEl.textContent = cleanSpeed.toLocaleString();
+
+  const rpmPct = Math.min(100, (cleanRpm / 8500) * 100);
+  rpmFillEl.style.width = `${rpmPct}%`;
+  rpmFillEl.classList.toggle('redline', cleanRpm > 6800);
+
+  engineAudio.update(cleanRpm, state.engineOn);
+  exhaustSmoke.update(dt, {
+    engineOn: state.engineOn,
+    rpmNorm,
+    throttle: state.throttle || 0,
+    launching: launchTimer >= 0
+  });
+
+  wheelOmega = (virtualSpeedKmh / 3.6) / tireRadius;
+  if (wheelOmega > 0.05) {
+    const spinStep = Math.min(wheelOmega, 18) * dt;
+    wheelNodes.forEach(({ obj, localAxis }) => {
+      obj.rotateOnAxis(localAxis, spinStep);
+    });
+  }
+
+  if (tachoNeedle) {
+    const tNorm = Math.min(1, Math.max(0, cleanRpm / 8500));
+    needleDeltaQ.setFromAxisAngle(localZAxis, THREE.MathUtils.lerp(-2.0, 2.0, tNorm));
+    tachoNeedle.obj.quaternion.copy(tachoNeedle.baseQuat).multiply(needleDeltaQ);
+  }
+  if (speedoNeedle) {
+    const sNorm = Math.min(1, Math.max(0, virtualSpeedKmh / 280));
+    needleDeltaQ.setFromAxisAngle(localZAxis, THREE.MathUtils.lerp(-2.0, 2.0, sNorm));
+    speedoNeedle.obj.quaternion.copy(speedoNeedle.baseQuat).multiply(needleDeltaQ);
+  }
+
+  if (doorMixer && doorClip && doorOpenTime > 0) {
+    doorProgress = THREE.MathUtils.lerp(doorProgress, state.doorsOpen ? 1 : 0, Math.min(1, dt * 3.8));
+    doorMixer.setTime(Math.min(doorOpenTime, Math.max(0, doorProgress * doorOpenTime)));
+  }
+
+  exteriorLightProgress = THREE.MathUtils.lerp(exteriorLightProgress, state.lightsOn ? 1 : 0, Math.min(1, dt * 6));
+  dashLightProgress = THREE.MathUtils.lerp(dashLightProgress, state.lightsOn || state.engineOn ? 1 : 0, Math.min(1, dt * 6));
+  plateSystem.setLightsLevel(exteriorLightProgress);
+
+  const cabinTarget = activeCamPreset === 'interior' ? 2.6 : state.doorsOpen ? 1.85 : state.lightsOn ? 0.9 : 0;
+  cabinLightProgress = THREE.MathUtils.lerp(cabinLightProgress, cabinTarget, Math.min(1, dt * 5));
+  cabinDomeLight.intensity = cabinLightProgress;
+
+  const boost = launchTimer >= 0 ? 1.35 : 1;
+
+  headlightMats.forEach((m) => (m.emissiveIntensity = exteriorLightProgress * 3.8 * boost));
+  taillightMats.forEach((m) => (m.emissiveIntensity = exteriorLightProgress * ((state.throttle || 0) > 0.1 ? 4.2 : 2.8)));
+  gaugeMats.forEach((m) => (m.emissiveIntensity = dashLightProgress * 1.15));
+  headlightSprites.forEach((s) => (s.material.opacity = exteriorLightProgress * 0.62));
+  taillightSprites.forEach((s) => (s.material.opacity = exteriorLightProgress * 0.55));
+  headSpotLights.forEach((l) => (l.intensity = exteriorLightProgress * 26 * boost));
+  tailPointLights.forEach((l) => (l.intensity = exteriorLightProgress * 1.6));
+
+  if (state.engineOn) {
+    const vibe = (0.0012 + (cleanRpm / 8500) * 0.004) * (launchTimer >= 0 ? 2.2 : 1);
+    carGroup.position.y = Math.sin(clock.elapsedTime * 55) * vibe;
+    const squatTarget = launchTimer >= 0.6 ? -0.028 : -(state.throttle || 0) * 0.015;
+    carGroup.rotation.x = THREE.MathUtils.lerp(carGroup.rotation.x, squatTarget, dt * 7);
+  } else {
+    carGroup.position.y = THREE.MathUtils.lerp(carGroup.position.y, 0, dt * 5);
+    carGroup.rotation.x = THREE.MathUtils.lerp(carGroup.rotation.x, 0, dt * 5);
+  }
+
+  if (hasAutoCam && !userInteracting && !userOrbited) {
+    const camSpeed = activeCamPreset === 'interior' ? 6.2 : 3.8;
+    camera.position.lerp(targetCamPos, Math.min(1, dt * camSpeed));
+    controls.target.lerp(targetLookAt, Math.min(1, dt * (camSpeed + 0.4)));
+
+    if (activeCamPreset === 'interior' && !interiorLocked && camera.position.distanceTo(targetCamPos) < 0.06) {
+      camera.position.copy(targetCamPos);
+      controls.target.copy(targetLookAt);
+      hasAutoCam = false;
+      lockInteriorLookBounds();
+    }
+  }
+
+  const baseFov = activeCamPreset === 'interior' ? 62 : 42;
+  const targetFov = launchTimer >= 0 ? baseFov + 5 : baseFov + (state.throttle || 0) * 3.5;
+  camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 4);
+  camera.updateProjectionMatrix();
+
+  controls.update();
+  if (activeCamPreset !== 'interior') {
+    camera.position.y = Math.min(camera.position.y, 5.05);
+  }
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
