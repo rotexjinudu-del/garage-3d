@@ -39,40 +39,31 @@ const CARS = [
     id: 'panamera',
     brand: 'PANAMERA',
     name: 'Porsche Panamera',
-    slug: 'panamera',
     specs: '4.8L V8 • Custom Finishes & Plates • Live Key Fob',
     model: '/car.glb',
-    length: 4.8,
-    plateHeights: { front: [0.43, 0.38, 0.48], rear: [0.53, 0.58, 0.47] },
     available: true
   },
   {
-    name: 'Mercedes-Benz C220',
-    specs: '2.0L Turbo • MBUX & Ambient Cabin • Live Key Fob',
-    length: 4.75,
-    plateHeights: { front: [0.35, 0.33, 0.38], rear: [0.62, 0.59, 0.64] },
-    available: true
+    id: 'next-slot',
+    brand: 'COMING SOON',
+    name: 'Next Garage Slot',
+    specs: 'Add another compressed .glb to expand the lineup',
+    model: null,
+    available: false
   }
 ];
 let activeCarId = 'panamera';
-let loadedCarId = null;
-
-function getCarById(id) {
-  return CARS.find((c) => c.id === id) || CARS[0];
-}
 
 // ---------- Toast Helper ----------
 const toastEl = document.getElementById('toast');
 const shutterFlash = document.getElementById('shutter-flash');
 let toastTimer = null;
 
-function showToast(msg, duration = 2600) {
+function showToast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  if (duration > 0) {
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), duration);
-  }
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
 }
 
 // ---------- Title Screen & Car Selector UI ----------
@@ -103,9 +94,6 @@ function renderCarGrid() {
         selectScreen.classList.add('hidden');
         if (!userMuted) enableAudio();
         renderCarGrid();
-        if (loadedCarId !== car.id) {
-          loadCarModel(car.id, false);
-        }
       });
     }
     carGrid.appendChild(card);
@@ -171,7 +159,6 @@ let doorOpenTime = 0;
 let exteriorLightProgress = 0;
 let dashLightProgress = 0;
 let cabinLightProgress = 0;
-let ambientProgress = 0;
 let launchTimer = -1;
 let launchResetTimeout = null;
 let desktopRevving = false;
@@ -247,6 +234,7 @@ PAINTS.forEach((p) => {
 });
 renderPaintUI();
 
+// Populate Nigerian states dropdown & style buttons
 NIGERIAN_STATES.forEach((st) => {
   const opt = document.createElement('option');
   opt.value = st.name;
@@ -486,13 +474,12 @@ async function takeShowroomPhoto() {
       requestAnimationFrame(() => shutterFlash.classList.remove('flash'));
     });
 
-    const carObj = getCarById(activeCarId);
+    const carObj = CARS.find((c) => c.id === activeCarId) || CARS[0];
     const { filename } = await captureShowroomSnapshot({
       renderer,
       scene,
       camera,
       carName: carObj.name,
-      carSlug: carObj.slug,
       paintName: activePaint.name,
       plateState: getStateInfo(state.plateState).name,
       plateText: sanitizePlateText(state.plateText) || 'MAHD-01'
@@ -671,6 +658,7 @@ function recenterCamera() {
 recenterBtn.addEventListener('click', recenterCamera);
 wrap.addEventListener('dblclick', recenterCamera);
 
+// Keyboard shortcuts (safely disabled while typing in Plate Editor)
 function isOverlayOpen() {
   return !titleScreen.classList.contains('hidden') || !selectScreen.classList.contains('hidden');
 }
@@ -763,19 +751,15 @@ const cabinDomeLight = new THREE.PointLight('#fff1dc', 0, 3.6, 1.5);
 cabinDomeLight.position.set(0, 1.24, 0);
 carGroup.add(cabinDomeLight);
 
-let currentCarModel = null;
-let loadToken = 0;
 let doorMixer = null;
 let doorClip = null;
 let doorAction = null;
 const headlightMats = [];
 const taillightMats = [];
 const gaugeMats = [];
-const ambientMats = [];
 const headlightSprites = [];
 const taillightSprites = [];
 const headSpotLights = [];
-const headSpotTargets = [];
 const tailPointLights = [];
 const wheelNodes = [];
 let tachoNeedle = null;
@@ -783,528 +767,406 @@ let speedoNeedle = null;
 let forwardDir = new THREE.Vector3(0, 0, -1);
 let rightDir = new THREE.Vector3(1, 0, 0);
 
-function disposeCurrentCar() {
-  if (doorMixer) {
-    doorMixer.stopAllAction();
-    if (currentCarModel) doorMixer.uncacheRoot(currentCarModel);
-    doorMixer = null;
-    doorClip = null;
-    doorAction = null;
-  }
-
-  headlightSprites.forEach((s) => {
-    carGroup.remove(s);
-    s.material.dispose();
-  });
-  taillightSprites.forEach((s) => {
-    carGroup.remove(s);
-    s.material.dispose();
-  });
-  headSpotLights.forEach((l) => carGroup.remove(l));
-  headSpotTargets.forEach((t) => carGroup.remove(t));
-  tailPointLights.forEach((l) => carGroup.remove(l));
-
-  if (currentCarModel) {
-    carGroup.remove(currentCarModel);
-    const disposedMats = new Set();
-    currentCarModel.traverse((obj) => {
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        mats.forEach((m) => {
-          if (m && !disposedMats.has(m)) {
-            disposedMats.add(m);
-            m.dispose();
-          }
-        });
-      }
-    });
-    currentCarModel = null;
-  }
-
-  paintMats.length = 0;
-  headlightMats.length = 0;
-  taillightMats.length = 0;
-  gaugeMats.length = 0;
-  ambientMats.length = 0;
-  headlightSprites.length = 0;
-  taillightSprites.length = 0;
-  headSpotLights.length = 0;
-  headSpotTargets.length = 0;
-  tailPointLights.length = 0;
-  wheelNodes.length = 0;
-  tachoNeedle = null;
-  speedoNeedle = null;
-  doorProgress = 0;
-  doorOpenTime = 0;
-  tireRadius = 0.35;
-}
-
-// ---------- Multi-Car GLB Loader ----------
+// Load Porsche Panamera GLB in background
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 
 const loaderFill = document.getElementById('loader-fill');
 const loaderText = document.getElementById('loader-text');
 
-function loadCarModel(carId, isInitialLoad = false) {
-  const carSpec = getCarById(carId);
-  if (!carSpec || !carSpec.model) return;
+loader.load(
+  '/car.glb',
+  (gltf) => {
+    const model = gltf.scene;
 
-  const myToken = ++loadToken;
-  if (!isInitialLoad) {
-    showToast(`Loading ${carSpec.name}...`, 0);
-  }
+    const rawBox = new THREE.Box3().setFromObject(model);
+    const rawSize = rawBox.getSize(new THREE.Vector3());
+    const maxLen = Math.max(rawSize.x, rawSize.z);
+    const scaleFactor = maxLen > 0 ? 4.8 / maxLen : 1;
+    model.scale.setScalar(scaleFactor);
+    model.updateMatrixWorld(true);
 
-  loader.load(
-    carSpec.model,
-    (gltf) => {
-      if (myToken !== loadToken) return;
-      disposeCurrentCar();
-      loadedCarId = carSpec.id;
-      carBrandEl.textContent = carSpec.brand;
-      carGroup.position.y = 0;
-      carGroup.rotation.x = 0;
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.x -= center.x;
+    model.position.z -= center.z;
+    model.position.y -= box.min.y;
+    model.updateMatrixWorld(true);
 
-      const model = gltf.scene;
-      currentCarModel = model;
+    carGroup.add(model);
 
-      const rawBox = new THREE.Box3().setFromObject(model);
-      const rawSize = rawBox.getSize(new THREE.Vector3());
-      const maxLen = Math.max(rawSize.x, rawSize.z);
-      const targetLen = carSpec.length || 4.8;
-      const scaleFactor = maxLen > 0 ? targetLen / maxLen : 1;
-      model.scale.setScalar(scaleFactor);
-      model.updateMatrixWorld(true);
+    const headL = new THREE.Box3();
+    const headR = new THREE.Box3();
+    const tailL = new THREE.Box3();
+    const tailR = new THREE.Box3();
+    const steerBox = new THREE.Box3();
+    const seatFLBox = new THREE.Box3();
+    const seatFRBox = new THREE.Box3();
+    const seatRearBox = new THREE.Box3();
+    const matCache = new Map();
+    const rawWheelObjs = [];
+    const doorNodeMap = {};
+    const orphanDoorMeshes = [];
 
-      const box = new THREE.Box3().setFromObject(model);
-      const center = box.getCenter(new THREE.Vector3());
-      model.position.x -= center.x;
-      model.position.z -= center.z;
-      model.position.y -= box.min.y;
-      model.updateMatrixWorld(true);
+    function getStyledMat(origMat, category, configure) {
+      const key = `${category}:${origMat.uuid}`;
+      if (matCache.has(key)) return matCache.get(key);
+      const cloned = origMat.clone();
+      configure(cloned);
+      matCache.set(key, cloned);
+      return cloned;
+    }
 
-      carGroup.add(model);
+    model.traverse((obj) => {
+      const objName = obj.name || '';
+      const n = objName.toLowerCase();
 
-      const headL = new THREE.Box3();
-      const headR = new THREE.Box3();
-      const tailL = new THREE.Box3();
-      const tailR = new THREE.Box3();
-      const steerBox = new THREE.Box3();
-      const seatFLBox = new THREE.Box3();
-      const seatFRBox = new THREE.Box3();
-      const seatRearBox = new THREE.Box3();
-      const matCache = new Map();
-      const rawWheelObjs = [];
-      const doorNodeMap = {};
-      const orphanDoorMeshes = [];
-
-      function getStyledMat(origMat, category, configure) {
-        const key = `${category}:${origMat.uuid}`;
-        if (matCache.has(key)) return matCache.get(key);
-        const cloned = origMat.clone();
-        configure(cloned);
-        matCache.set(key, cloned);
-        return cloned;
+      const doorMatch = !obj.isMesh && objName.match(/^pan_door_(FL|FR|RL|RR)$/i);
+      if (doorMatch) {
+        doorNodeMap[doorMatch[1].toUpperCase()] = obj;
       }
 
-      model.traverse((obj) => {
-        const objName = obj.name || '';
-        const n = objName.toLowerCase();
-
-        const doorMatch = !obj.isMesh && objName.match(/^pan_door_(FL|FR|RL|RR)$/i);
-        if (doorMatch) {
-          doorNodeMap[doorMatch[1].toUpperCase()] = obj;
+      if (!obj.isMesh && /^(tire_01a_19x9_40|pan_wheel192)(\.?\d+)?$/i.test(objName)) {
+        rawWheelObjs.push(obj);
+        if (/^tire_01a_19x9_40/i.test(objName)) {
+          const tb = new THREE.Box3().setFromObject(obj);
+          const measured = (tb.max.y - tb.min.y) / 2;
+          if (measured > 0.15) tireRadius = measured;
         }
+      }
 
-        if (
-          !obj.isMesh &&
-        ) {
-          rawWheelObjs.push(obj);
-            const tb = new THREE.Box3().setFromObject(obj);
-            const measured = (tb.max.y - tb.min.y) / 2;
-            if (measured > 0.15) tireRadius = measured;
-          }
-        }
+      if (!obj.isMesh && n === 'pan_needle_tacho') {
+        tachoNeedle = { obj, baseQuat: obj.quaternion.clone() };
+      }
+      if (!obj.isMesh && n === 'pan_needle_speedo') {
+        speedoNeedle = { obj, baseQuat: obj.quaternion.clone() };
+      }
 
-          tachoNeedle = { obj, baseQuat: obj.quaternion.clone() };
-        }
-          speedoNeedle = { obj, baseQuat: obj.quaternion.clone() };
-        }
+      if (!obj.isMesh) return;
+      const pn = (obj.parent?.name || '').toLowerCase();
+      const fullName = `${pn} ${n}`;
 
-        if (!obj.isMesh) return;
-        const pn = (obj.parent?.name || '').toLowerCase();
-        const fullName = `${pn} ${n}`;
+      const orphanMatch = fullName.match(/pan_door_(fl|fr|rl|rr)\.?0*([1-9]\d*)/i);
+      if (orphanMatch) {
+        orphanDoorMeshes.push({ side: orphanMatch[1].toUpperCase(), mesh: obj });
+      }
 
-        const orphanMatch = fullName.match(/pan_door_(fl|fr|rl|rr)\.?0*([1-9]\d*)/i);
-        if (orphanMatch) {
-          orphanDoorMeshes.push({ side: orphanMatch[1].toUpperCase(), mesh: obj });
-        }
+      if (fullName.includes('pan_headlight_l')) headL.expandByObject(obj);
+      if (fullName.includes('pan_headlight_r')) headR.expandByObject(obj);
+      if (fullName.includes('pan_taillight_l')) tailL.expandByObject(obj);
+      if (fullName.includes('pan_taillight_r')) tailR.expandByObject(obj);
+      if (fullName.includes('pan_steer')) steerBox.expandByObject(obj);
+      if (fullName.includes('pan_seat_fl')) seatFLBox.expandByObject(obj);
+      if (fullName.includes('pan_seat_fr')) seatFRBox.expandByObject(obj);
+      if (fullName.includes('pan_seats_r')) seatRearBox.expandByObject(obj);
 
-        if (!fullName.includes('glass')) {
-            headL.expandByObject(obj);
-          }
-            headR.expandByObject(obj);
-          }
-            tailL.expandByObject(obj);
-          }
-            tailR.expandByObject(obj);
-          }
-        }
+      if (!obj.material) return;
+      const isArr = Array.isArray(obj.material);
+      const mats = isArr ? obj.material : [obj.material];
 
-        if (fullName.includes('seat_fl')) seatFLBox.expandByObject(obj);
-        if (fullName.includes('seat_fr')) seatFRBox.expandByObject(obj);
-        if (fullName.includes('seats_r')) seatRearBox.expandByObject(obj);
+      mats.forEach((origMat, idx) => {
+        const matName = (origMat.name || '').toLowerCase();
+        let nextMat = null;
 
-        if (!obj.material) return;
-        const isArr = Array.isArray(obj.material);
-        const mats = isArr ? obj.material : [obj.material];
-
-        mats.forEach((origMat, idx) => {
-          const matName = (origMat.name || '').toLowerCase();
-          let nextMat = null;
-
-            nextMat = getStyledMat(origMat, 'paint', (m) => {
-              m.color = new THREE.Color(activePaint.hex);
-              m.roughness = activePaint.roughness;
-              m.metalness = activePaint.metalness;
-              m.envMapIntensity = activePaint.env;
-              paintMats.push(m);
-            });
-          } else if (fullName.includes('pan_wheel') && matName.includes('etk800')) {
-            nextMat = getStyledMat(origMat, 'wheel', (m) => {
-              m.color = new THREE.Color('#272930');
-              m.roughness = 0.30;
-              m.metalness = 0.88;
-              m.envMapIntensity = 1.3;
-            });
-          } else if (fullName.includes('pan_caliper')) {
-            nextMat = getStyledMat(origMat, 'caliper', (m) => {
-              m.color = new THREE.Color('#b91c1c');
-              m.roughness = 0.32;
-              m.metalness = 0.35;
-            });
-          } else if (fullName.includes('pan_brakedisc')) {
-            nextMat = getStyledMat(origMat, 'disc', (m) => {
-              m.color = new THREE.Color('#8e939c');
-              m.roughness = 0.32;
-              m.metalness = 0.9;
-            });
-            nextMat = getStyledMat(origMat, 'tire', (m) => {
-              m.color = new THREE.Color('#111215');
-              m.roughness = 0.92;
-              m.metalness = 0.0;
-            });
-            nextMat = getStyledMat(origMat, 'trim', (m) => {
-              m.color = new THREE.Color('#cfd4dc');
-              m.roughness = 0.18;
-              m.metalness = 0.92;
-              m.envMapIntensity = 1.35;
-            });
-            nextMat = getStyledMat(origMat, 'ambient', (m) => {
-              m.color = new THREE.Color('#1c2433');
-              m.emissive = new THREE.Color('#38bdf8');
-              m.emissiveIntensity = 0;
-              m.toneMapped = false;
-              ambientMats.push(m);
-            });
-          } else if (
-            matName.includes('etk800_gauges') ||
-          ) {
-            nextMat = getStyledMat(origMat, 'gauge', (m) => {
-              if (m.map) m.emissiveMap = m.map;
-              m.emissive = new THREE.Color('#f8fafc');
-              m.emissiveIntensity = 0;
-              gaugeMats.push(m);
-            });
+        if (matName.includes('pan_paint')) {
+          nextMat = getStyledMat(origMat, 'paint', (m) => {
+            m.color = new THREE.Color(activePaint.hex);
+            m.roughness = activePaint.roughness;
+            m.metalness = activePaint.metalness;
+            m.envMapIntensity = activePaint.env;
+            paintMats.push(m);
+          });
+        } else if (fullName.includes('pan_wheel') && matName.includes('etk800')) {
+          nextMat = getStyledMat(origMat, 'wheel', (m) => {
+            m.color = new THREE.Color('#272930');
+            m.roughness = 0.30;
+            m.metalness = 0.88;
+            m.envMapIntensity = 1.3;
+          });
+        } else if (fullName.includes('pan_caliper')) {
+          nextMat = getStyledMat(origMat, 'caliper', (m) => {
+            m.color = new THREE.Color('#b91c1c');
+            m.roughness = 0.32;
+            m.metalness = 0.35;
+          });
+        } else if (fullName.includes('pan_brakedisc')) {
+          nextMat = getStyledMat(origMat, 'disc', (m) => {
+            m.color = new THREE.Color('#8e939c');
+            m.roughness = 0.32;
+            m.metalness = 0.9;
+          });
+        } else if (matName.includes('tire')) {
+          nextMat = getStyledMat(origMat, 'tire', (m) => {
+            m.color = new THREE.Color('#111215');
+            m.roughness = 0.92;
+            m.metalness = 0.0;
+          });
+        } else if (matName.includes('wheel_42a')) {
+          nextMat = getStyledMat(origMat, 'trim', (m) => {
+            m.color = new THREE.Color('#737780');
+            m.roughness = 0.28;
+            m.metalness = 0.85;
+          });
+        } else if (matName.includes('etk800_gauges')) {
+          nextMat = getStyledMat(origMat, 'gauge', (m) => {
+            m.emissive = new THREE.Color('#f8fafc');
+            m.emissiveIntensity = 0;
+            gaugeMats.push(m);
+          });
+        } else if (matName.includes('sunburst_glass')) {
+          if (fullName.includes('headlightglass')) {
             nextMat = getStyledMat(origMat, 'hglass', (m) => {
               m.color = new THREE.Color('#ffffff');
               m.transparent = true;
-              m.opacity = 0.15;
+              m.opacity = 0.14;
               m.roughness = 0.04;
               m.metalness = 0.15;
             });
-            nextMat = getStyledMat(origMat, 'iglass', (m) => {
-              m.color = new THREE.Color('#ffffff');
-              m.transparent = true;
-              m.opacity = 0.1;
-              m.roughness = 0.05;
-              m.metalness = 0.1;
-            });
-          } else if (
-            matName.includes('sunburst_glass') ||
-            matName === 'glass_base'
-          ) {
+          } else {
             nextMat = getStyledMat(origMat, 'glass', (m) => {
               m.color = new THREE.Color('#0e1015');
               m.transparent = true;
-              m.opacity = 0.46;
+              m.opacity = 0.48;
               m.roughness = 0.06;
               m.metalness = 0.25;
             });
-          } else if (
-            matName.includes('pan_linz') ||
-            matName.includes('pan_hod') ||
-          ) {
-            nextMat = getStyledMat(origMat, 'head', (m) => {
-              m.emissive = new THREE.Color('#eef5ff');
-              m.emissiveIntensity = 0;
-              m.toneMapped = false;
-              headlightMats.push(m);
-            });
-          } else if (
-            matName.includes('pan_tail') ||
-            matName.includes('pan_break') ||
-            matName.includes('pan_red') ||
-          ) {
-            nextMat = getStyledMat(origMat, 'tail', (m) => {
-              m.emissive = new THREE.Color('#ff1e16');
-              m.emissiveIntensity = 0;
-              m.toneMapped = false;
-              taillightMats.push(m);
-            });
           }
-
-          if (nextMat) {
-            if (isArr) obj.material[idx] = nextMat;
-            else obj.material = nextMat;
-          }
-        });
-      });
-
-      // Re-parent Panamera orphan chrome & weatherstrip onto animated doors
-      model.updateMatrixWorld(true);
-      orphanDoorMeshes.forEach(({ side, mesh }) => {
-        const doorNode = doorNodeMap[side];
-        if (!doorNode) return;
-        let p = mesh.parent;
-        let alreadyChild = false;
-        while (p) {
-          if (p === doorNode) {
-            alreadyChild = true;
-            break;
-          }
-          p = p.parent;
+        } else if (matName.includes('pan_linz') || matName.includes('pan_hod')) {
+          nextMat = getStyledMat(origMat, 'head', (m) => {
+            m.emissive = new THREE.Color('#eef5ff');
+            m.emissiveIntensity = 0;
+            m.toneMapped = false;
+            headlightMats.push(m);
+          });
+        } else if (matName.includes('pan_tail') || matName.includes('pan_break') || matName.includes('pan_red')) {
+          nextMat = getStyledMat(origMat, 'tail', (m) => {
+            m.emissive = new THREE.Color('#ff1e16');
+            m.emissiveIntensity = 0;
+            m.toneMapped = false;
+            taillightMats.push(m);
+          });
         }
-        if (!alreadyChild) {
-          doorNode.attach(mesh);
+
+        if (nextMat) {
+          if (isArr) obj.material[idx] = nextMat;
+          else obj.material = nextMat;
         }
       });
+    });
 
-      if (!headL.isEmpty() && !tailL.isEmpty()) {
-        const hC = headL.getCenter(new THREE.Vector3());
-        const tC = tailL.getCenter(new THREE.Vector3());
-        const dir = new THREE.Vector3().subVectors(hC, tC);
-        dir.y = 0;
-        if (dir.lengthSq() > 0.1) {
-          forwardDir.copy(dir.normalize());
-          rightDir.set(-forwardDir.z, 0, forwardDir.x).normalize();
+    model.updateMatrixWorld(true);
+    orphanDoorMeshes.forEach(({ side, mesh }) => {
+      const doorNode = doorNodeMap[side];
+      if (!doorNode) return;
+      let p = mesh.parent;
+      let alreadyChild = false;
+      while (p) {
+        if (p === doorNode) {
+          alreadyChild = true;
+          break;
         }
+        p = p.parent;
       }
-
-      garage.group.rotation.y = Math.atan2(forwardDir.x, forwardDir.z);
-      exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR);
-      plateSystem.attachToCar(carGroup, model, forwardDir, carSpec.plateHeights);
-
-      // Derive interior viewpoints dynamically from active car's steering wheel & seats
-      const steerCenter = !steerBox.isEmpty()
-        ? steerBox.getCenter(new THREE.Vector3())
-        : new THREE.Vector3().addScaledVector(forwardDir, 0.36).addScaledVector(rightDir, -0.36).add(new THREE.Vector3(0, 0.85, 0));
-
-      const driverLat = steerCenter.dot(rightDir);
-      const gaugeTarget = new THREE.Vector3();
-      if (tachoNeedle) {
-        tachoNeedle.obj.getWorldPosition(gaugeTarget);
-      } else {
-        gaugeTarget.copy(steerCenter).addScaledVector(forwardDir, 0.35).add(new THREE.Vector3(0, 0.06, 0));
+      if (!alreadyChild) {
+        doorNode.attach(mesh);
       }
+    });
 
-      const eyeY = Math.min(1.18, steerCenter.y + 0.21);
-      const driverPos = steerCenter.clone().addScaledVector(forwardDir, -0.50);
-      driverPos.y = eyeY;
-
-      const consolePos = new THREE.Vector3()
-        .addScaledVector(forwardDir, steerCenter.dot(forwardDir) - 0.68)
-        .add(new THREE.Vector3(0, eyeY + 0.04, 0));
-      const consoleLook = new THREE.Vector3()
-        .addScaledVector(forwardDir, steerCenter.dot(forwardDir) + 0.25)
-        .add(new THREE.Vector3(0, steerCenter.y - 0.08, 0));
-
-      const passLat = !seatFRBox.isEmpty() ? seatFRBox.getCenter(new THREE.Vector3()).dot(rightDir) : -driverLat;
-      const passPos = new THREE.Vector3()
-        .addScaledVector(forwardDir, steerCenter.dot(forwardDir) - 0.50)
-        .addScaledVector(rightDir, passLat)
-        .add(new THREE.Vector3(0, eyeY, 0));
-      const passLook = gaugeTarget.clone().addScaledVector(rightDir, -driverLat * 0.45);
-
-      const rearBaseFwd = !seatRearBox.isEmpty()
-        ? seatRearBox.getCenter(new THREE.Vector3()).dot(forwardDir) + 0.14
-        : steerCenter.dot(forwardDir) - 1.12;
-      const rearPos = new THREE.Vector3()
-        .addScaledVector(forwardDir, rearBaseFwd)
-        .addScaledVector(rightDir, -driverLat * 0.25)
-        .add(new THREE.Vector3(0, eyeY + 0.04, 0));
-      const rearLook = new THREE.Vector3()
-        .addScaledVector(forwardDir, steerCenter.dot(forwardDir) + 0.65)
-        .add(new THREE.Vector3(0, steerCenter.y + 0.04, 0));
-
-      interiorSeats.driver = { pos: driverPos, lookAt: gaugeTarget };
-      interiorSeats.console = { pos: consolePos, lookAt: consoleLook };
-      interiorSeats.passenger = { pos: passPos, lookAt: passLook };
-      interiorSeats.rear = { pos: rearPos, lookAt: rearLook };
-
-      cabinDomeLight.position
-        .copy(forwardDir).multiplyScalar(steerCenter.dot(forwardDir) - 0.45)
-        .add(new THREE.Vector3(0, Math.min(1.24, eyeY + 0.12), 0));
-
-      const worldUp = new THREE.Vector3(0, 1, 0);
-      const spinAxisWorld = new THREE.Vector3().crossVectors(worldUp, forwardDir).normalize();
-      const worldQ = new THREE.Quaternion();
-
-      rawWheelObjs.forEach((obj) => {
-        obj.updateWorldMatrix(true, false);
-        obj.getWorldQuaternion(worldQ);
-        const localAxis = spinAxisWorld.clone().applyQuaternion(worldQ.clone().invert()).normalize();
-        if (obj.matrixWorld.determinant() < 0) localAxis.negate();
-        wheelNodes.push({ obj, localAxis });
-      });
-
-      [headL, headR].forEach((b) => {
-        if (b.isEmpty()) return;
-        const pos = b.getCenter(new THREE.Vector3()).addScaledVector(forwardDir, 0.08);
-
-        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: whiteGlowTex,
-          transparent: true,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          opacity: 0
-        }));
-        sprite.position.copy(pos);
-        sprite.scale.set(0.5, 0.34, 1);
-        carGroup.add(sprite);
-        headlightSprites.push(sprite);
-
-        const spot = new THREE.SpotLight('#eef5ff', 0, 16, Math.PI / 5.8, 0.65, 1.45);
-        spot.position.copy(pos);
-        const tgt = new THREE.Object3D();
-        tgt.position.copy(pos).addScaledVector(forwardDir, 8.5);
-        tgt.position.y = 0.45;
-        carGroup.add(tgt);
-        spot.target = tgt;
-        carGroup.add(spot);
-        headSpotLights.push(spot);
-        headSpotTargets.push(tgt);
-      });
-
-      [tailL, tailR].forEach((b) => {
-        if (b.isEmpty()) return;
-        const pos = b.getCenter(new THREE.Vector3()).addScaledVector(forwardDir, -0.08);
-
-        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: redGlowTex,
-          transparent: true,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          opacity: 0
-        }));
-        sprite.position.copy(pos);
-        sprite.scale.set(0.52, 0.22, 1);
-        carGroup.add(sprite);
-        taillightSprites.push(sprite);
-
-        const pl = new THREE.PointLight('#ff1a1a', 0, 2.8, 2);
-        pl.position.copy(pos).addScaledVector(forwardDir, -0.18);
-        carGroup.add(pl);
-        tailPointLights.push(pl);
-      });
-
-      if (gltf.animations && gltf.animations.length > 0) {
-        doorClip = gltf.animations.find((c) => c.name.toLowerCase().includes('door')) || gltf.animations[0];
-        doorMixer = new THREE.AnimationMixer(model);
-        doorAction = doorMixer.clipAction(doorClip);
-        doorAction.loop = THREE.LoopRepeat;
-        doorAction.play();
-
-        doorOpenTime = Math.max(0.01, doorClip.duration - 0.01);
-
-        const animatedNodes = new Set();
-        doorClip.tracks.forEach((track) => {
-          const parsed = THREE.PropertyBinding.parseTrackName(track.name);
-          const node = THREE.PropertyBinding.findNode(model, parsed.nodeName);
-          if (node) animatedNodes.add(node);
-        });
-
-        const nodeList = Array.from(animatedNodes);
-        if (nodeList.length > 0 && doorClip.duration > 0.05) {
-          doorMixer.setTime(0);
-          const restQuats = nodeList.map((n) => n.quaternion.clone());
-          const restPos = nodeList.map((n) => n.position.clone());
-          const maxT = doorClip.duration - 0.01;
-          const samples = 120;
-          const scores = [];
-          let maxScore = 0;
-
-          for (let i = 0; i <= samples; i++) {
-            const t = (i / samples) * maxT;
-            doorMixer.setTime(t);
-            let score = 0;
-            for (let j = 0; j < nodeList.length; j++) {
-              const dot = Math.min(1, Math.abs(nodeList[j].quaternion.dot(restQuats[j])));
-              score += (1 - dot) * 10 + nodeList[j].position.distanceTo(restPos[j]);
-            }
-            scores.push({ t, score });
-            if (score > maxScore) maxScore = score;
-          }
-
-          if (maxScore > 0.001) {
-            const peak = scores.find((s) => s.score >= maxScore * 0.98);
-            if (peak) doorOpenTime = peak.t;
-          }
-          doorMixer.setTime(0);
-        }
-      }
-
-      if (isInitialLoad) {
-        setCameraPreset('hero', true);
-        camera.position.copy(targetCamPos);
-        controls.target.copy(targetLookAt);
-        loaderFill.style.width = '100%';
-        loaderText.textContent = 'Showroom Ready';
-      } else {
-        setCameraPreset(activeCamPreset === 'interior' ? 'interior' : 'hero', true);
-        showToast(`${carSpec.name} ready`);
-      }
-    },
-    (xhr) => {
-      if (myToken !== loadToken) return;
-      if (isInitialLoad) {
-        if (xhr.total > 0) {
-          const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
-          loaderFill.style.width = `${pct}%`;
-          loaderText.textContent = `Loading Showroom ${pct}%`;
-        } else {
-          const mb = (xhr.loaded / 1048576).toFixed(1);
-          loaderText.textContent = `Loading ${mb} MB...`;
-        }
-      } else if (xhr.total > 0) {
-        const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
-        showToast(`Loading ${carSpec.name} ${pct}%`, 0);
-      }
-    },
-    (err) => {
-      if (myToken !== loadToken) return;
-      console.error('GLB Load Error:', err);
-      if (isInitialLoad) {
-        loaderText.textContent = `Failed to load ${carSpec.model}`;
-      } else {
-        showToast(`Failed to load ${carSpec.name}`);
+    if (!headL.isEmpty() && !tailL.isEmpty()) {
+      const hC = headL.getCenter(new THREE.Vector3());
+      const tC = tailL.getCenter(new THREE.Vector3());
+      const dir = new THREE.Vector3().subVectors(hC, tC);
+      dir.y = 0;
+      if (dir.lengthSq() > 0.1) {
+        forwardDir.copy(dir.normalize());
+        rightDir.set(-forwardDir.z, 0, forwardDir.x).normalize();
       }
     }
-  );
-}
 
-loadCarModel(activeCarId, true);
+    // Align garage, mount twin exhaust emitters, and mount front & rear 3D Nigerian plates
+    garage.group.rotation.y = Math.atan2(forwardDir.x, forwardDir.z);
+    exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR);
+    plateSystem.attachToCar(carGroup, model, forwardDir);
+
+    const steerCenter = !steerBox.isEmpty()
+      ? steerBox.getCenter(new THREE.Vector3())
+      : new THREE.Vector3().addScaledVector(forwardDir, 0.36).addScaledVector(rightDir, -0.36).add(new THREE.Vector3(0, 0.85, 0));
+
+    const driverLat = steerCenter.dot(rightDir);
+    const gaugeTarget = new THREE.Vector3();
+    if (tachoNeedle) {
+      tachoNeedle.obj.getWorldPosition(gaugeTarget);
+    } else {
+      gaugeTarget.copy(steerCenter).addScaledVector(forwardDir, 0.35).add(new THREE.Vector3(0, 0.06, 0));
+    }
+
+    const eyeY = Math.min(1.18, steerCenter.y + 0.21);
+    const driverPos = steerCenter.clone().addScaledVector(forwardDir, -0.50);
+    driverPos.y = eyeY;
+
+    const consolePos = new THREE.Vector3()
+      .addScaledVector(forwardDir, steerCenter.dot(forwardDir) - 0.68)
+      .add(new THREE.Vector3(0, eyeY + 0.04, 0));
+    const consoleLook = new THREE.Vector3()
+      .addScaledVector(forwardDir, steerCenter.dot(forwardDir) + 0.25)
+      .add(new THREE.Vector3(0, steerCenter.y - 0.08, 0));
+
+    const passLat = !seatFRBox.isEmpty() ? seatFRBox.getCenter(new THREE.Vector3()).dot(rightDir) : -driverLat;
+    const passPos = new THREE.Vector3()
+      .addScaledVector(forwardDir, steerCenter.dot(forwardDir) - 0.50)
+      .addScaledVector(rightDir, passLat)
+      .add(new THREE.Vector3(0, eyeY, 0));
+    const passLook = gaugeTarget.clone().addScaledVector(rightDir, -driverLat * 0.45);
+
+    const rearBaseFwd = !seatRearBox.isEmpty()
+      ? seatRearBox.getCenter(new THREE.Vector3()).dot(forwardDir) + 0.14
+      : steerCenter.dot(forwardDir) - 1.12;
+    const rearPos = new THREE.Vector3()
+      .addScaledVector(forwardDir, rearBaseFwd)
+      .addScaledVector(rightDir, -driverLat * 0.25)
+      .add(new THREE.Vector3(0, eyeY + 0.04, 0));
+    const rearLook = new THREE.Vector3()
+      .addScaledVector(forwardDir, steerCenter.dot(forwardDir) + 0.65)
+      .add(new THREE.Vector3(0, steerCenter.y + 0.04, 0));
+
+    interiorSeats.driver = { pos: driverPos, lookAt: gaugeTarget };
+    interiorSeats.console = { pos: consolePos, lookAt: consoleLook };
+    interiorSeats.passenger = { pos: passPos, lookAt: passLook };
+    interiorSeats.rear = { pos: rearPos, lookAt: rearLook };
+
+    cabinDomeLight.position
+      .copy(forwardDir).multiplyScalar(steerCenter.dot(forwardDir) - 0.45)
+      .add(new THREE.Vector3(0, Math.min(1.24, eyeY + 0.12), 0));
+
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    const spinAxisWorld = new THREE.Vector3().crossVectors(worldUp, forwardDir).normalize();
+    const worldQ = new THREE.Quaternion();
+
+    rawWheelObjs.forEach((obj) => {
+      obj.updateWorldMatrix(true, false);
+      obj.getWorldQuaternion(worldQ);
+      const localAxis = spinAxisWorld.clone().applyQuaternion(worldQ.clone().invert()).normalize();
+      if (obj.matrixWorld.determinant() < 0) localAxis.negate();
+      wheelNodes.push({ obj, localAxis });
+    });
+
+    [headL, headR].forEach((b) => {
+      if (b.isEmpty()) return;
+      const pos = b.getCenter(new THREE.Vector3()).addScaledVector(forwardDir, 0.08);
+
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: whiteGlowTex,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0
+      }));
+      sprite.position.copy(pos);
+      sprite.scale.set(0.5, 0.34, 1);
+      carGroup.add(sprite);
+      headlightSprites.push(sprite);
+
+      const spot = new THREE.SpotLight('#eef5ff', 0, 16, Math.PI / 5.8, 0.65, 1.45);
+      spot.position.copy(pos);
+      const tgt = new THREE.Object3D();
+      tgt.position.copy(pos).addScaledVector(forwardDir, 8.5);
+      tgt.position.y = 0.45;
+      carGroup.add(tgt);
+      spot.target = tgt;
+      carGroup.add(spot);
+      headSpotLights.push(spot);
+    });
+
+    [tailL, tailR].forEach((b) => {
+      if (b.isEmpty()) return;
+      const pos = b.getCenter(new THREE.Vector3()).addScaledVector(forwardDir, -0.08);
+
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: redGlowTex,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0
+      }));
+      sprite.position.copy(pos);
+      sprite.scale.set(0.52, 0.22, 1);
+      carGroup.add(sprite);
+      taillightSprites.push(sprite);
+
+      const pl = new THREE.PointLight('#ff1a1a', 0, 2.8, 2);
+      pl.position.copy(pos).addScaledVector(forwardDir, -0.18);
+      carGroup.add(pl);
+      tailPointLights.push(pl);
+    });
+
+    if (gltf.animations && gltf.animations.length > 0) {
+      doorClip = gltf.animations.find((c) => c.name.toLowerCase().includes('door')) || gltf.animations[0];
+      doorMixer = new THREE.AnimationMixer(model);
+      doorAction = doorMixer.clipAction(doorClip);
+      doorAction.loop = THREE.LoopRepeat;
+      doorAction.play();
+
+      doorOpenTime = Math.max(0.01, doorClip.duration - 0.01);
+
+      const animatedNodes = new Set();
+      doorClip.tracks.forEach((track) => {
+        const parsed = THREE.PropertyBinding.parseTrackName(track.name);
+        const node = THREE.PropertyBinding.findNode(model, parsed.nodeName);
+        if (node) animatedNodes.add(node);
+      });
+
+      const nodeList = Array.from(animatedNodes);
+      if (nodeList.length > 0 && doorClip.duration > 0.05) {
+        doorMixer.setTime(0);
+        const restQuats = nodeList.map((n) => n.quaternion.clone());
+        const restPos = nodeList.map((n) => n.position.clone());
+        const maxT = doorClip.duration - 0.01;
+        const samples = 120;
+        const scores = [];
+        let maxScore = 0;
+
+        for (let i = 0; i <= samples; i++) {
+          const t = (i / samples) * maxT;
+          doorMixer.setTime(t);
+          let score = 0;
+          for (let j = 0; j < nodeList.length; j++) {
+            const dot = Math.min(1, Math.abs(nodeList[j].quaternion.dot(restQuats[j])));
+            score += (1 - dot) * 10 + nodeList[j].position.distanceTo(restPos[j]);
+          }
+          scores.push({ t, score });
+          if (score > maxScore) maxScore = score;
+        }
+
+        if (maxScore > 0.001) {
+          const peak = scores.find((s) => s.score >= maxScore * 0.98);
+          if (peak) doorOpenTime = peak.t;
+        }
+        doorMixer.setTime(0);
+      }
+    }
+
+    setCameraPreset('hero', true);
+    camera.position.copy(targetCamPos);
+    controls.target.copy(targetLookAt);
+
+    loaderFill.style.width = '100%';
+    loaderText.textContent = 'Showroom Ready';
+  },
+  (xhr) => {
+    if (xhr.total > 0) {
+      const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+      loaderFill.style.width = `${pct}%`;
+      loaderText.textContent = `Loading Showroom ${pct}%`;
+    } else {
+      const mb = (xhr.loaded / 1048576).toFixed(1);
+      loaderText.textContent = `Loading ${mb} MB...`;
+    }
+  },
+  (err) => {
+    console.error('GLB Load Error:', err);
+    loaderText.textContent = 'Failed to load public/car.glb';
+  }
+);
 
 // ---------- Seamless Crossfade Engine Audio ----------
 const engineAudio = new EngineAudio();
@@ -1386,13 +1248,14 @@ function updateHudText() {
     statusTitleEl.textContent = 'Running.';
     statusSubEl.textContent = !engineAudio.enabled
       ? 'Click "Tap for Sound" above to hear the engine.'
-      : 'Hold Rev (or Spacebar) to rev the engine, then hit Launch.';
+      : 'Hold Rev (or Spacebar) to rev the V8, then hit Launch.';
   } else {
     statusTitleEl.textContent = 'Unlocked.';
-    statusSubEl.textContent = 'Customize paint & plate, open doors, switch cars, or press Save Photo (P).';
+    statusSubEl.textContent = 'Customize paint & plate, open doors, or press Save Photo (P).';
   }
 }
 
+// Unified state transition handler
 function applyRoomState(next) {
   const prevDoors = state.doorsOpen;
   state = { ...DEFAULT_STATE, ...next };
@@ -1605,12 +1468,6 @@ function animate() {
   cabinLightProgress = THREE.MathUtils.lerp(cabinLightProgress, cabinTarget, Math.min(1, dt * 5));
   cabinDomeLight.intensity = cabinLightProgress;
 
-  const ambientTarget = !state.locked
-    ? (activeCamPreset === 'interior' || state.doorsOpen || state.lightsOn || state.engineOn ? 1 : 0.45)
-    : 0;
-  ambientProgress = THREE.MathUtils.lerp(ambientProgress, ambientTarget, Math.min(1, dt * 5));
-  ambientMats.forEach((m) => (m.emissiveIntensity = ambientProgress * 2.1));
-
   const boost = launchTimer >= 0 ? 1.35 : 1;
 
   headlightMats.forEach((m) => (m.emissiveIntensity = exteriorLightProgress * 3.8 * boost));
@@ -1619,7 +1476,7 @@ function animate() {
   headlightSprites.forEach((s) => (s.material.opacity = exteriorLightProgress * 0.62));
   taillightSprites.forEach((s) => (s.material.opacity = exteriorLightProgress * 0.55));
   headSpotLights.forEach((l) => (l.intensity = exteriorLightProgress * 26 * boost));
-  tailPointLights.push && tailPointLights.forEach((l) => (l.intensity = exteriorLightProgress * 1.6));
+  tailPointLights.forEach((l) => (l.intensity = exteriorLightProgress * 1.6));
 
   if (state.engineOn) {
     const vibe = (0.0012 + (cleanRpm / 8500) * 0.004) * (launchTimer >= 0 ? 2.2 : 1);

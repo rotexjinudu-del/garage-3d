@@ -280,7 +280,7 @@ export class LicensePlateSystem {
     return group;
   }
 
-  attachToCar(carGroup, model, forwardDir, plateHeights = null) {
+  attachToCar(carGroup, model, forwardDir) {
     if (this.frontGroup) carGroup.remove(this.frontGroup);
     if (this.rearGroup) carGroup.remove(this.rearGroup);
 
@@ -294,7 +294,7 @@ export class LicensePlateSystem {
     model.traverse((obj) => {
       if (!obj.isMesh) return;
       const full = `${obj.parent?.name || ''} ${obj.name || ''}`.toLowerCase();
-      if (/(bumper|body|tailgate|trunk|hood|grille|grill)/i.test(full) && !full.includes('glass')) {
+      if (/(bumper|body|tailgate|hood|grille|grill)/i.test(full) && !full.includes('glass')) {
         targetMeshes.push(obj);
       }
     });
@@ -302,37 +302,15 @@ export class LicensePlateSystem {
     const raycaster = new THREE.Raycaster();
     const backwardDir = forwardDir.clone().negate().normalize();
 
-    const rightDir = new THREE.Vector3(-forwardDir.z, 0, forwardDir.x).normalize();
-
-    const probeSurface = (outwardDir, heights, fallbackDist, clearance = 0.022, checkTop = false) => {
+    const probeSurface = (outwardDir, heights, fallbackDist) => {
       const inwardDir = outwardDir.clone().negate();
-      const probes = [
-        [0, 0],
-        [-0.11, 0],
-        [0.11, 0],
-        [0, -0.04],
-        ...(checkTop ? [[0, 0.045]] : [])
-      ];
-
       for (const y of heights) {
-        let maxReach = -Infinity;
-        for (const [lat, dy] of probes) {
-          const origin = outwardDir
-            .clone()
-            .multiplyScalar(4.2)
-            .addScaledVector(rightDir, lat);
-          origin.y = y + dy;
-          raycaster.set(origin, inwardDir);
-          const hits = raycaster.intersectObjects(targetMeshes, false);
-          if (hits.length > 0) {
-            const reach = hits[0].point.dot(outwardDir);
-            if (reach > 1.2 && reach > maxReach) maxReach = reach;
-          }
-        }
-        if (Number.isFinite(maxReach)) {
-          const pos = outwardDir.clone().multiplyScalar(maxReach + clearance);
-          pos.y = y;
-          return pos;
+        const origin = outwardDir.clone().multiplyScalar(4.2);
+        origin.y = y;
+        raycaster.set(origin, inwardDir);
+        const hits = raycaster.intersectObjects(targetMeshes, false);
+        if (hits.length > 0 && hits[0].point.dot(outwardDir) > 1.2) {
+          return hits[0].point.clone().addScaledVector(outwardDir, 0.016);
         }
       }
       const fallback = outwardDir.clone().multiplyScalar(fallbackDist);
@@ -340,16 +318,16 @@ export class LicensePlateSystem {
       return fallback;
     };
 
-    // Front Bumper Plate (true-to-scale Nigerian FRSC dimensions)
-    const frontPos = probeSurface(forwardDir, plateHeights?.front || [0.43, 0.38, 0.48], halfLen + 0.01, 0.026, true);
-    this.frontGroup = this.buildPlateMesh(this.frontMat, 0.30, 0.15);
+    // Front Bumper Plate (Panamera 970 nose plinth height)
+    const frontPos = probeSurface(forwardDir, [0.43, 0.38, 0.48], halfLen + 0.01);
+    this.frontGroup = this.buildPlateMesh(this.frontMat, 0.36, 0.18);
     this.frontGroup.position.copy(frontPos);
     this.frontGroup.lookAt(frontPos.clone().add(forwardDir));
     carGroup.add(this.frontGroup);
 
-    // Rear Bumper / Trunk Plate
-    const rearPos = probeSurface(backwardDir, plateHeights?.rear || [0.53, 0.58, 0.47], halfLen + 0.01, 0.024, false);
-    this.rearGroup = this.buildPlateMesh(this.rearMat, 0.31, 0.155);
+    // Rear Bumper Plate (Panamera 970 lower-mid rear recess)
+    const rearPos = probeSurface(backwardDir, [0.53, 0.58, 0.47], halfLen + 0.01);
+    this.rearGroup = this.buildPlateMesh(this.rearMat, 0.38, 0.19);
     this.rearGroup.position.copy(rearPos);
     this.rearGroup.lookAt(rearPos.clone().add(backwardDir));
     carGroup.add(this.rearGroup);

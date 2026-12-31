@@ -15,7 +15,6 @@ export async function captureShowroomSnapshot({
   scene,
   camera,
   carName = 'Porsche Panamera',
-  carSlug = 'panamera',
   paintName = 'Matte Black',
   plateState = 'LAGOS',
   plateText = 'MAHD-01'
@@ -116,7 +115,7 @@ export async function captureShowroomSnapshot({
 
   // 6. Trigger clean PNG download
   const slug = cleanPlate.replace(/[^A-Z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'CUSTOM';
-  const filename = `garage3d-${carSlug}-${slug}.png`;
+  const filename = `garage3d-panamera-${slug}.png`;
 
   const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('Snapshot export failed');
