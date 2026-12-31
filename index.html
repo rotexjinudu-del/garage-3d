@@ -59,6 +59,7 @@
         border: 1px solid rgba(255,255,255,0.16);
         background: rgba(16,16,20,0.68); backdrop-filter: blur(12px);
         color: #f5f5f7; font-size: 12px; cursor: pointer;
+        white-space: nowrap; flex-shrink: 0; pointer-events: auto;
         transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
       }
       .pill:hover { border-color: rgba(255,255,255,0.4); }
@@ -392,14 +393,36 @@
         .topbar { padding: 0 12px; }
         .brand { display: none; }
         .pill { padding: 6px 10px; font-size: 11px; }
-        .quick-dock { top: 58px; padding: 5px; gap: 4px; }
-        .qc-btn { padding: 6px 10px; font-size: 11px; }
+        .quick-dock {
+          top: 58px; padding: 5px; gap: 4px;
+          max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none;
+        }
+        .quick-dock::-webkit-scrollbar, .cam-rail::-webkit-scrollbar { display: none; }
+        .qc-btn { padding: 6px 10px; font-size: 11px; white-space: nowrap; flex-shrink: 0; }
         .qc-kbd { display: none; }
         .cam-rail {
           left: 50%; top: 102px; transform: translateX(-50%);
           flex-direction: row; padding: 5px; border-radius: 999px;
           max-width: calc(100vw - 24px); overflow-x: auto; scrollbar-width: none;
         }
+      }
+
+      @media (max-width: 720px) {
+        .topbar {
+          height: auto;
+          padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 4px;
+          flex-wrap: wrap;
+          justify-content: center;
+          gap: 6px;
+        }
+        .brand-wrap, .topbar-right { display: contents; }
+        .pill { padding: 5px 10px; font-size: 11px; line-height: 1.2; gap: 5px; }
+        .pill svg { width: 12px; height: 12px; }
+        .quick-dock { top: 78px; }
+        .cam-rail { top: 122px; }
+      }
+
+      @media (max-width: 960px) {
         .cam-rail::-webkit-scrollbar { display: none; }
         .cam-rail-label { display: none; }
         .cam-btn { padding: 5px 10px; border-radius: 999px; }

@@ -42,6 +42,7 @@ const CARS = [
     specs: '4.8L V8 • Custom Finishes & Plates • Live Key Fob',
     model: '/car.glb',
     length: 4.8,
+    engineLabel: 'V8',
     plateHeights: { front: [0.43, 0.38, 0.48], rear: [0.53, 0.58, 0.47] },
     available: true
   },
@@ -52,6 +53,7 @@ const CARS = [
     specs: '2.0L Turbo • MBUX Cabin & Doors • Live Key Fob',
     model: '/w206.glb',
     length: 4.75,
+    engineLabel: '2.0L turbo',
     plateHeights: { front: [0.35, 0.33, 0.38], rear: [0.62, 0.59, 0.64] },
     available: true
   }
@@ -1425,7 +1427,7 @@ function updateHudText() {
     statusTitleEl.textContent = 'Running.';
     statusSubEl.textContent = !engineAudio.enabled
       ? 'Click "Tap for Sound" above to hear the engine.'
-      : 'Hold Rev (or Spacebar) to rev the V8, then hit Launch.';
+      : `Hold Rev (or Spacebar) to rev the ${getCarById(activeCarId).engineLabel || 'engine'}, then hit Launch.`;
   } else {
     statusTitleEl.textContent = 'Unlocked.';
     statusSubEl.textContent = 'Customize paint & plate, open doors, or press Save Photo (P).';
