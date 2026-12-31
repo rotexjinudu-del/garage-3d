@@ -32,33 +32,39 @@ function createSmokeTexture() {
   return tex;
 }
 
-// Find the exact rear-most vertex cluster of a mesh in world space
-function findRearTipOfMesh(mesh, backwardDir, filterFn = null) {
-  const posAttr = mesh.geometry?.attributes?.position;
-  if (!posAttr) return null;
-
-  mesh.updateWorldMatrix(true, false);
+function findRearTipOfMeshes(meshes, backwardDir, filterFn = null) {
   const v = new THREE.Vector3();
   let maxBack = -Infinity;
 
-  for (let i = 0; i < posAttr.count; i++) {
-    v.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
-    if (filterFn && !filterFn(v)) continue;
-    const d = v.dot(backwardDir);
-    if (d > maxBack) maxBack = d;
-  }
+  meshes.forEach((mesh) => {
+    const posAttr = mesh.geometry?.attributes?.position;
+    if (!posAttr) return;
+    mesh.updateWorldMatrix(true, false);
+    for (let i = 0; i < posAttr.count; i++) {
+      v.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
+      if (filterFn && !filterFn(v)) continue;
+      const d = v.dot(backwardDir);
+      if (d > maxBack) maxBack = d;
+    }
+  });
+
   if (!Number.isFinite(maxBack)) return null;
 
   const avg = new THREE.Vector3();
   let count = 0;
-  for (let i = 0; i < posAttr.count; i++) {
-    v.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
-    if (filterFn && !filterFn(v)) continue;
-    if (v.dot(backwardDir) >= maxBack - 0.07) {
-      avg.add(v);
-      count++;
+  meshes.forEach((mesh) => {
+    const posAttr = mesh.geometry?.attributes?.position;
+    if (!posAttr) return;
+    for (let i = 0; i < posAttr.count; i++) {
+      v.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
+      if (filterFn && !filterFn(v)) continue;
+      if (v.dot(backwardDir) >= maxBack - 0.07) {
+        avg.add(v);
+        count++;
+      }
     }
-  }
+  });
+
   return count > 0 ? avg.divideScalar(count) : null;
 }
 
@@ -120,31 +126,31 @@ export class ExhaustSmoke {
 
     let leftTip = null;
     let rightTip = null;
-    let bumperChromeMesh = null;
-    let exhaustLeftMesh = null;
-    let exhaustRightMesh = null;
+    const panBumperChrome = [];
+    const exhaustLeftMeshes = [];
+    const exhaustRightMeshes = [];
 
     model.traverse((obj) => {
       if (!obj.isMesh) return;
       const full = `${obj.parent?.name || ''} ${obj.name || ''}`.toLowerCase();
       if (full.includes('pan_bumper_r') && full.includes('wheel_42a')) {
-        bumperChromeMesh = obj;
-      } else if (full.includes('pan_exhaust_l')) {
-        exhaustLeftMesh = obj;
-      } else if (full.includes('pan_exhaust_r')) {
-        exhaustRightMesh = obj;
+        panBumperChrome.push(obj);
+      }
+      if (/(pan_exhaust_l|w206_exhaust_l)/i.test(full)) {
+        exhaustLeftMeshes.push(obj);
+      } else if (/(pan_exhaust_r|w206_exhaust_r)/i.test(full)) {
+        exhaustRightMeshes.push(obj);
       }
     });
 
-    // Prefer the rear bumper chrome exhaust outlets if present at the lower rear edge
-    if (bumperChromeMesh) {
-      const lTip = findRearTipOfMesh(
-        bumperChromeMesh,
+    if (panBumperChrome.length > 0) {
+      const lTip = findRearTipOfMeshes(
+        panBumperChrome,
         this.backwardDir,
         (v) => v.y < 0.52 && v.dot(this.rightDir) < -0.22
       );
-      const rTip = findRearTipOfMesh(
-        bumperChromeMesh,
+      const rTip = findRearTipOfMeshes(
+        panBumperChrome,
         this.backwardDir,
         (v) => v.y < 0.52 && v.dot(this.rightDir) > 0.22
       );
@@ -154,19 +160,33 @@ export class ExhaustSmoke {
       }
     }
 
-    // Fallback to actual rear-most tips of pan_exhaust_L and pan_exhaust_R
-    if ((!leftTip || !rightTip) && exhaustLeftMesh && exhaustRightMesh) {
-      const lTip = findRearTipOfMesh(exhaustLeftMesh, this.backwardDir);
-      const rTip = findRearTipOfMesh(exhaustRightMesh, this.backwardDir);
-      if (lTip && rTip && lTip.dot(this.backwardDir) > carRearDist - 0.65) {
+    if (!leftTip || !rightTip) {
+      const lTip = exhaustLeftMeshes.length
+        ? findRearTipOfMeshes(exhaustLeftMeshes, this.backwardDir, (v) => v.y < 0.55)
+        : null;
+      const rTip = exhaustRightMeshes.length
+        ? findRearTipOfMeshes(exhaustRightMeshes, this.backwardDir, (v) => v.y < 0.55)
+        : null;
+
+      const lValid = lTip && lTip.dot(this.backwardDir) > carRearDist - 0.65;
+      const rValid = rTip && rTip.dot(this.backwardDir) > carRearDist - 0.65;
+
+      if (lValid && rValid) {
         leftTip = lTip;
         rightTip = rTip;
+      } else if (lValid) {
+        leftTip = lTip;
+        const lat = lTip.dot(this.rightDir);
+        rightTip = lTip.clone().addScaledVector(this.rightDir, -2 * lat);
+      } else if (rValid) {
+        rightTip = rTip;
+        const lat = rTip.dot(this.rightDir);
+        leftTip = rTip.clone().addScaledVector(this.rightDir, -2 * lat);
       }
     }
 
-    // Final geometric fallback anchored cleanly under taillights
     if (!leftTip || !rightTip) {
-      let lateral = 0.60;
+      let lateral = 0.58;
       if (!tailL.isEmpty() && !tailR.isEmpty()) {
         const lLat = Math.abs(tailL.getCenter(new THREE.Vector3()).dot(rightDir));
         const rLat = Math.abs(tailR.getCenter(new THREE.Vector3()).dot(rightDir));
@@ -176,15 +196,14 @@ export class ExhaustSmoke {
       leftTip = new THREE.Vector3()
         .addScaledVector(this.backwardDir, carRearDist - 0.08)
         .addScaledVector(this.rightDir, -lateral);
-      leftTip.y = 0.28;
+      leftTip.y = 0.27;
 
       rightTip = new THREE.Vector3()
         .addScaledVector(this.backwardDir, carRearDist - 0.08)
         .addScaledVector(this.rightDir, lateral);
-      rightTip.y = 0.28;
+      rightTip.y = 0.27;
     }
 
-    // Offset slightly behind the mouth of each pipe so puffs clear the bumper
     [leftTip, rightTip].forEach((pos) => {
       const marker = new THREE.Object3D();
       marker.position.copy(pos).addScaledVector(this.backwardDir, 0.05);
@@ -255,7 +274,6 @@ export class ExhaustSmoke {
       let count = Math.min(6, Math.floor(this.emitCarry));
       this.emitCarry -= count;
 
-      // Persistent round-robin guarantees BOTH left & right pipes emit evenly at all RPMs
       while (count > 0) {
         const emitter = this.emitters[this.nextEmitter];
         this.nextEmitter = (this.nextEmitter + 1) % this.emitters.length;
