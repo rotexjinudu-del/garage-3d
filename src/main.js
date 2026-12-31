@@ -490,6 +490,7 @@ async function takeShowroomPhoto() {
       scene,
       camera,
       carName: carObj.name,
+      carSlug: carObj.id,
       paintName: activePaint.name,
       plateState: getStateInfo(state.plateState).name,
       plateText: sanitizePlateText(state.plateText) || 'MAHD-01'
@@ -862,6 +863,7 @@ function loadCar(carId) {
       clearCurrentCar();
       loadedCarId = car.id;
       carBrandEl.textContent = car.brand;
+      engineAudio.setCar(car.id);
 
       const model = gltf.scene;
       currentCarModel = model;
@@ -1344,7 +1346,7 @@ function loadCar(carId) {
 loadCar(activeCarId);
 
 // ---------- Seamless Crossfade Engine Audio ----------
-const engineAudio = new EngineAudio();
+const engineAudio = new EngineAudio(activeCarId);
 const soundBtn = document.getElementById('sound-btn');
 
 function updateSoundBtn() {

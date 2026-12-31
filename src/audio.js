@@ -11,6 +11,27 @@ function buildFadeCurve(fadeIn, steps = 32) {
 const FADE_IN_CURVE = buildFadeCurve(true);
 const FADE_OUT_CURVE = buildFadeCurve(false);
 
+const AUDIO_PROFILES = {
+  panamera: {
+    start: '/start.mp3',
+    loop: '/loop.mp3',
+    idleRate: 0.84,
+    revSpan: 1.38,
+    idleFreq: 1900,
+    revFreqSpan: 5800,
+    gainScale: 1.0
+  },
+  w206: {
+    start: '/w206-start.mp3',
+    loop: '/w206-loop.mp3',
+    idleRate: 0.96,
+    revSpan: 1.28,
+    idleFreq: 2500,
+    revFreqSpan: 6200,
+    gainScale: 2.0
+  }
+};
+
 function findActiveBounds(buffer, threshold = 0.008, edgeInset = true) {
   const ch0 = buffer.getChannelData(0);
   const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : ch0;
@@ -29,7 +50,6 @@ function findActiveBounds(buffer, threshold = 0.008, edgeInset = true) {
   let end = endIdx / sr;
   const rawDur = end - start;
 
-  // Trim baked-in MP3 edge fades/clicks if clip has enough length
   if (edgeInset && rawDur > 0.75) {
     const inset = Math.min(0.09, rawDur * 0.06);
     start += inset;
@@ -43,8 +63,14 @@ function findActiveBounds(buffer, threshold = 0.008, edgeInset = true) {
 }
 
 export class EngineAudio {
-  constructor() {
+  constructor(initialCarId = 'panamera') {
     this.ctx = null;
+    this.activeCarId = AUDIO_PROFILES[initialCarId] ? initialCarId : 'panamera';
+    this.profile = AUDIO_PROFILES[this.activeCarId];
+    this.banks = new Map();
+    this.bankPromises = new Map();
+    this.bankToken = 0;
+
     this.startBuf = null;
     this.loopBuf = null;
     this.startBounds = { start: 0, end: 0 };
@@ -64,8 +90,79 @@ export class EngineAudio {
     this.handoffTimer = null;
     this.watchdogId = null;
 
-    this.currentRate = 0.85;
+    this.currentRate = this.profile.idleRate;
     this.lastTickCtxTime = 0;
+  }
+
+  async loadBank(carId) {
+    const id = AUDIO_PROFILES[carId] ? carId : 'panamera';
+    if (this.banks.has(id)) return this.banks.get(id);
+    if (this.bankPromises.has(id)) return this.bankPromises.get(id);
+
+    const cfg = AUDIO_PROFILES[id];
+    const p = (async () => {
+      const [sRes, lRes] = await Promise.all([fetch(cfg.start), fetch(cfg.loop)]);
+      if (!sRes.ok || !lRes.ok) {
+        throw new Error(`Audio fetch failed for ${id} (${cfg.start}, ${cfg.loop})`);
+      }
+      const [sArr, lArr] = await Promise.all([sRes.arrayBuffer(), lRes.arrayBuffer()]);
+      const [sBuf, lBuf] = await Promise.all([
+        this.ctx.decodeAudioData(sArr),
+        this.ctx.decodeAudioData(lArr)
+      ]);
+      const bank = {
+        startBuf: sBuf,
+        loopBuf: lBuf,
+        startBounds: findActiveBounds(sBuf, 0.008, false),
+        loopBounds: findActiveBounds(lBuf, 0.008, true)
+      };
+      this.banks.set(id, bank);
+      return bank;
+    })();
+
+    this.bankPromises.set(id, p);
+    try {
+      return await p;
+    } finally {
+      this.bankPromises.delete(id);
+    }
+  }
+
+  applyBank(bank) {
+    this.startBuf = bank.startBuf;
+    this.loopBuf = bank.loopBuf;
+    this.startBounds = bank.startBounds;
+    this.loopBounds = bank.loopBounds;
+  }
+
+  async setCar(carId) {
+    const nextId = AUDIO_PROFILES[carId] ? carId : 'panamera';
+    if (nextId === this.activeCarId && this.loopBuf) return;
+
+    this.activeCarId = nextId;
+    this.profile = AUDIO_PROFILES[nextId];
+    this.currentRate = this.profile.idleRate;
+    const myToken = ++this.bankToken;
+
+    this.stopVoices(0.14);
+    this.startBuf = null;
+    this.loopBuf = null;
+
+    if (!this.ctx) return;
+
+    this.loading = true;
+    try {
+      const bank = await this.loadBank(nextId);
+      if (myToken !== this.bankToken) return;
+      this.applyBank(bank);
+      if (this.enabled && this.engineRunning && !this.primaryVoice && !this.startVoice) {
+        this.startSeamlessLoop(0.35);
+      }
+    } catch (err) {
+      console.error('EngineAudio setCar error:', err);
+    } finally {
+      if (myToken === this.bankToken) this.loading = false;
+    }
   }
 
   async enable() {
@@ -77,37 +174,41 @@ export class EngineAudio {
       this.filter.Q.value = 0.7;
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.36;
+      this.masterGain.gain.value = 0.36 * this.profile.gainScale;
 
-      this.filter.connect(this.masterGain).connect(this.ctx.destination);
+      this.limiter = this.ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -3;
+      this.limiter.knee.value = 6;
+      this.limiter.ratio.value = 12;
+      this.limiter.attack.value = 0.003;
+      this.limiter.release.value = 0.1;
+
+      this.filter.connect(this.masterGain).connect(this.limiter).connect(this.ctx.destination);
     }
 
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
     }
 
-    if (!this.loopBuf && !this.loading) {
+    if (!this.loopBuf) {
+      const myToken = this.bankToken;
       this.loading = true;
       try {
-        const [sRes, lRes] = await Promise.all([fetch('/start.mp3'), fetch('/loop.mp3')]);
-        const [sArr, lArr] = await Promise.all([sRes.arrayBuffer(), lRes.arrayBuffer()]);
-        const [sBuf, lBuf] = await Promise.all([
-          this.ctx.decodeAudioData(sArr),
-          this.ctx.decodeAudioData(lArr)
-        ]);
-        this.startBuf = sBuf;
-        this.loopBuf = lBuf;
-        this.startBounds = findActiveBounds(sBuf, 0.008, false);
-        this.loopBounds = findActiveBounds(lBuf, 0.008, true);
+        const bank = await this.loadBank(this.activeCarId);
+        if (myToken === this.bankToken) {
+          this.applyBank(bank);
+        }
+      } catch (err) {
+        console.error('EngineAudio load error:', err);
       } finally {
-        this.loading = false;
+        if (myToken === this.bankToken) this.loading = false;
       }
     }
 
     this.enabled = true;
     this.ensureWatchdog();
 
-    if (this.engineRunning && !this.primaryVoice && !this.startVoice) {
+    if (this.engineRunning && !this.primaryVoice && !this.startVoice && this.loopBuf) {
       this.startSeamlessLoop(0.35);
     }
   }
@@ -132,17 +233,37 @@ export class EngineAudio {
     const mySession = this.sessionId;
     this.stopVoices(0.12);
 
-    if (!this.enabled || !this.ctx || !this.startBuf || !this.loopBuf) return;
+    if (!this.enabled || !this.ctx) return;
+
+    if (!this.startBuf || !this.loopBuf) {
+      const targetCar = this.activeCarId;
+      this.loadBank(targetCar)
+        .then((bank) => {
+          if (mySession !== this.sessionId || targetCar !== this.activeCarId || !this.engineRunning || !this.enabled) {
+            return;
+          }
+          this.applyBank(bank);
+          this.startIgnitionPlayback(mySession);
+        })
+        .catch((err) => console.error('EngineAudio ignition load error:', err));
+      return;
+    }
+
+    this.startIgnitionPlayback(mySession);
+  }
+
+  startIgnitionPlayback(mySession) {
+    if (!this.ctx || !this.startBuf || !this.loopBuf) return;
 
     this.igniting = true;
     const now = this.ctx.currentTime;
     const { start, end } = this.startBounds;
     const activeDur = Math.max(0.25, end - start);
-    const blendDur = Math.min(0.6, activeDur * 0.34);
+    const blendDur = Math.min(0.55, activeDur * 0.32);
 
-    // Open filter brightly for the raw starter/ignition bark
     this.filter.frequency.cancelScheduledValues(now);
-    this.filter.frequency.setTargetAtTime(6500, now, 0.04);
+    this.filter.frequency.setTargetAtTime(6800, now, 0.04);
+    this.masterGain.gain.setTargetAtTime(0.42 * this.profile.gainScale, now, 0.02);
 
     const src = this.ctx.createBufferSource();
     src.buffer = this.startBuf;
@@ -160,7 +281,6 @@ export class EngineAudio {
       if (mySession !== this.sessionId || !this.engineRunning || !this.enabled) return;
       this.igniting = false;
 
-      // Crossfade ignition tail seamlessly into dual-voice loop
       if (this.startVoice) {
         const t = this.ctx.currentTime;
         const safeFade = Math.max(0.08, blendDur);
@@ -187,7 +307,6 @@ export class EngineAudio {
 
     const src = this.ctx.createBufferSource();
     src.buffer = this.loopBuf;
-    // Fallback hardware loop prevents silence if browser pauses timers in background tab
     src.loop = true;
     src.loopStart = start;
     src.loopEnd = end;
@@ -252,7 +371,6 @@ export class EngineAudio {
     const elapsed = Math.max(0, Math.min(0.25, now - this.lastTickCtxTime));
     this.lastTickCtxTime = now;
 
-    // Advance buffer cursor in actual sample-playback seconds
     this.primaryVoice.cursor += elapsed * this.currentRate;
 
     const { start, end } = this.loopBounds;
@@ -273,19 +391,18 @@ export class EngineAudio {
     if (!this.enabled || !this.ctx || !engineOn) return;
 
     const norm = Math.min(1, Math.max(0, (rpm - 1800) / 6400));
-    this.currentRate = 0.84 + norm * 1.38;
+    this.currentRate = this.profile.idleRate + norm * this.profile.revSpan;
 
     const now = this.ctx.currentTime;
     this.voices.forEach((v) => {
       v.src.playbackRate.setTargetAtTime(this.currentRate, now, 0.045);
     });
 
-    const targetGain = 0.30 + norm * 0.34;
+    const targetGain = (0.30 + norm * 0.34) * this.profile.gainScale;
     this.masterGain.gain.setTargetAtTime(targetGain, now, 0.06);
 
     if (!this.igniting) {
-      // Smooth tone opening: warm V8 rumble at idle -> crisp roar at redline
-      const targetFreq = 1900 + norm * 5800;
+      const targetFreq = this.profile.idleFreq + norm * this.profile.revFreqSpan;
       this.filter.frequency.setTargetAtTime(targetFreq, now, 0.07);
     }
 
