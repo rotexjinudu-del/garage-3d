@@ -1137,12 +1137,19 @@ function loadCar(carId) {
       });
 
       if (!headL.isEmpty() && !tailL.isEmpty()) {
-        const hC = headL.getCenter(new THREE.Vector3());
-        const tC = tailL.getCenter(new THREE.Vector3());
+        const hC = !headR.isEmpty()
+          ? headL.getCenter(new THREE.Vector3()).add(headR.getCenter(new THREE.Vector3())).multiplyScalar(0.5)
+          : headL.getCenter(new THREE.Vector3());
+        const tC = !tailR.isEmpty()
+          ? tailL.getCenter(new THREE.Vector3()).add(tailR.getCenter(new THREE.Vector3())).multiplyScalar(0.5)
+          : tailL.getCenter(new THREE.Vector3());
         const dir = new THREE.Vector3().subVectors(hC, tC);
         dir.y = 0;
         if (dir.lengthSq() > 0.1) {
-          forwardDir.copy(dir.normalize());
+          dir.normalize();
+          if (Math.abs(dir.x) > 0.98) dir.set(Math.sign(dir.x), 0, 0);
+          else if (Math.abs(dir.z) > 0.98) dir.set(0, 0, Math.sign(dir.z));
+          forwardDir.copy(dir);
           rightDir.set(-forwardDir.z, 0, forwardDir.x).normalize();
         }
       }
