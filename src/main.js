@@ -33,8 +33,6 @@ import {
   update,
   onDisconnect
 } from './firebase.js';
-import { ShowroomCharacter } from './character.js';
-import { initAvatarAndAuth } from './avatarUI.js';
 
 const IS_MOBILE = typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 820);
 
@@ -217,9 +215,6 @@ const platePlacementEl = document.getElementById('plate-placement');
 const plateSloganEl = document.getElementById('plate-slogan-label');
 const plateRandomBtn = document.getElementById('plate-random');
 const plateViewRearBtn = document.getElementById('plate-view-rear');
-
-const showroomCharacter = new ShowroomCharacter(IS_MOBILE);
-initAvatarAndAuth({ character: showroomCharacter });
 
 let activePaint = getPaintById(DEFAULT_STATE.color);
 const targetPaintColor = new THREE.Color(activePaint.hex);
@@ -1370,10 +1365,6 @@ function loadCar(carId) {
       garage.group.rotation.y = Math.atan2(forwardDir.x, forwardDir.z);
       exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR, carBox, car.exhaustLayout || null);
       plateSystem.attachToCar(carGroup, model, forwardDir, car.plateHeights || null, car.id, carBox);
-      if (!showroomCharacter.group.parent && carGroup.parent) {
-        carGroup.parent.add(showroomCharacter.group);
-      }
-      showroomCharacter.positionForCar(carBox, forwardDir, rightDir);
       console.info(`[Perf] ${car.name} scene setup: ${Math.round(performance.now() - loadT0)}ms`);
 
       const steerCenter = !steerBox.isEmpty()
@@ -1890,9 +1881,6 @@ function animate() {
     throttle: state.throttle || 0,
     launching: launchTimer >= 0
   });
-
-  showroomCharacter.update(dt, camera);
-
   wheelOmega = (virtualSpeedKmh / 3.6) / tireRadius;
   if (wheelOmega > 0.05) {
     const spinStep = Math.min(wheelOmega, 18) * dt;
