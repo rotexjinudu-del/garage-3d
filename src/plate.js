@@ -257,10 +257,25 @@ export class LicensePlateSystem {
 
     this.frontGroup = null;
     this.rearGroup = null;
+    this.pendingAttach = null;
+
+    if (!this.showFront && !this.showRear) {
+      this.pendingAttach = {
+        carGroup,
+        model,
+        forwardDir: forwardDir.clone(),
+        plateHeights,
+        cacheKey,
+        precomputedBox
+      };
+      console.info(`[Plate Auto] deferred (${cacheKey || 'car'} is set to No Plate)`);
+      return;
+    }
     this.showFront = true;
     this.showRear = true;
     this.lastKey = '';
     this.mountCache = new Map();
+    this.pendingAttach = null;
 
     this.updatePlate({ text: 'MAHD-01', state: 'LAGOS', style: 'private' });
   }
@@ -665,6 +680,14 @@ export class LicensePlateSystem {
     const m = mode === 'none' || mode === 'rear' ? mode : 'both';
     this.showFront = m === 'both';
     this.showRear = m !== 'none';
+    if ((this.showFront || this.showRear) && !this.frontGroup && !this.rearGroup && this.pendingAttach) {
+      const p = this.pendingAttach;
+      this.pendingAttach = null;
+      if (p.model && p.model.parent) {
+        this.attachToCar(p.carGroup, p.model, p.forwardDir, p.plateHeights, p.cacheKey, p.precomputedBox);
+        return;
+      }
+    }
     if (this.frontGroup) this.frontGroup.visible = this.showFront;
     if (this.rearGroup) this.rearGroup.visible = this.showRear;
   }
