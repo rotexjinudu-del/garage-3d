@@ -279,7 +279,7 @@
         display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
       }
       .plate-placement {
-        display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+        display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
       }
       .style-btn {
         padding: 6px 4px; border-radius: 8px;
@@ -646,8 +646,9 @@
       <div class="plate-field">
         <span class="plate-label">Placement</span>
         <div class="plate-placement" id="plate-placement">
-          <button class="style-btn active" type="button" data-front="true">Front + Rear</button>
-          <button class="style-btn" type="button" data-front="false">Rear Only</button>
+          <button class="style-btn active" type="button" data-placement="both">Front+Rear</button>
+          <button class="style-btn" type="button" data-placement="rear">Rear Only</button>
+          <button class="style-btn" type="button" data-placement="none">No Plate</button>
         </div>
       </div>
       <div class="plate-actions">

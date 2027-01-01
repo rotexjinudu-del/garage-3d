@@ -258,6 +258,7 @@ export class LicensePlateSystem {
     this.frontGroup = null;
     this.rearGroup = null;
     this.showFront = true;
+    this.showRear = true;
     this.lastKey = '';
     this.mountCache = new Map();
 
@@ -311,6 +312,7 @@ export class LicensePlateSystem {
       this.rearGroup = this.buildPlateMesh(this.rearMat, 0.31, 0.155);
       this.rearGroup.position.copy(rearPos);
       this.rearGroup.lookAt(rearPos.clone().add(backwardDir));
+      this.rearGroup.visible = this.showRear;
       carGroup.add(this.rearGroup);
     };
 
@@ -659,11 +661,16 @@ export class LicensePlateSystem {
     this.texture.needsUpdate = true;
   }
 
+  setPlacement(mode) {
+    const m = mode === 'none' || mode === 'rear' ? mode : 'both';
+    this.showFront = m === 'both';
+    this.showRear = m !== 'none';
+    if (this.frontGroup) this.frontGroup.visible = this.showFront;
+    if (this.rearGroup) this.rearGroup.visible = this.showRear;
+  }
+
   setFrontVisible(visible) {
-    this.showFront = Boolean(visible);
-    if (this.frontGroup) {
-      this.frontGroup.visible = this.showFront;
-    }
+    this.setPlacement(visible ? 'both' : 'rear');
   }
 
   setLightsLevel(level) {

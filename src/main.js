@@ -63,6 +63,7 @@ const CARS = [
     model: '/pagani.glb',
     length: 4.95,
     engineLabel: '6.0L V12',
+    defaultPlateMode: 'none',
     available: true
   }
 ];
@@ -275,9 +276,22 @@ PLATE_STYLES.forEach((st) => {
   plateStylesEl.appendChild(btn);
 });
 
+let preferredPlateMode = 'both';
+
+function getEffectivePlateMode(s = state) {
+  if (s.plateMode === 'both' || s.plateMode === 'rear' || s.plateMode === 'none') {
+    return s.plateMode;
+  }
+  return s.frontPlate === false ? 'rear' : 'both';
+}
+
 platePlacementEl.querySelectorAll('.style-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    patchRoom({ frontPlate: btn.dataset.front === 'true' });
+    const mode = btn.dataset.placement || 'both';
+    if (getCarById(activeCarId).defaultPlateMode !== 'none' && mode !== 'none') {
+      preferredPlateMode = mode;
+    }
+    patchRoom({ plateMode: mode, frontPlate: mode === 'both' });
   });
 });
 
@@ -298,11 +312,11 @@ function renderPlateUI() {
   drawNigerianPlate(platePreviewCanvas, payload);
   plateSystem.updatePlate(payload);
 
-  const showFront = state.frontPlate !== false;
+  const plateMode = getEffectivePlateMode(state);
   platePlacementEl.querySelectorAll('.style-btn').forEach((btn) => {
-    btn.classList.toggle('active', (btn.dataset.front === 'true') === showFront);
+    btn.classList.toggle('active', btn.dataset.placement === plateMode);
   });
-  plateSystem.setFrontVisible(showFront);
+  plateSystem.setPlacement(plateMode);
 }
 
 plateStateSelect.addEventListener('change', () => {
@@ -890,8 +904,29 @@ function loadCar(carId) {
     (gltf) => {
       if (reqId !== loadToken) return;
 
+      const prevCar = loadedCarId ? getCarById(loadedCarId) : null;
       clearCurrentCar();
       loadedCarId = car.id;
+
+      const curPlateMode = getEffectivePlateMode(state);
+      let nextPlateMode = null;
+      if (car.defaultPlateMode === 'none' && curPlateMode !== 'none') {
+        preferredPlateMode = curPlateMode;
+        nextPlateMode = 'none';
+      } else if (prevCar?.defaultPlateMode === 'none' && !car.defaultPlateMode && curPlateMode === 'none') {
+        nextPlateMode = preferredPlateMode || 'both';
+      }
+      if (nextPlateMode) {
+        state = { ...state, plateMode: nextPlateMode, frontPlate: nextPlateMode === 'both' };
+        renderPlateUI();
+        if (fbOnline && roomReady) {
+          update(getRoomRef(roomId), {
+            plateMode: nextPlateMode,
+            frontPlate: nextPlateMode === 'both',
+            updatedAt: Date.now()
+          }).catch(() => {});
+        }
+      }
       carBrandEl.textContent = car.brand;
       engineAudio.setCar(car.id);
 
@@ -969,13 +1004,13 @@ function loadCar(carId) {
           obj.getWorldPosition(sp);
           steerBox.expandByPoint(sp);
         }
-        if (!obj.isMesh && /^calliper\s+(front|rear)\s+[lr]/i.test(objName)) {
+        if (!obj.isMesh && /^calliper[\s_]+(front|rear)[\s_]+[lr]/i.test(objName)) {
           const cp = new THREE.Vector3();
           obj.getWorldPosition(cp);
           if (/front/i.test(objName)) rigWheelFront.push(cp);
           else rigWheelRear.push(cp);
         }
-        if (!obj.isMesh && /^wheel\s+(front|rear)\s+[lr]/i.test(objName)) {
+        if (!obj.isMesh && /^wheel[\s_]+(front|rear)[\s_]+[lr]/i.test(objName)) {
           rawWheelObjs.push(obj);
           tireRadius = 0.35;
         }
@@ -1392,6 +1427,7 @@ function loadCar(carId) {
         if (obj.matrixWorld.determinant() < 0) localAxis.negate();
         wheelNodes.push({ obj, localAxis });
       });
+      console.info(`[Wheels] ${car.name}: ${wheelNodes.length} wheel nodes bound`);
 
       [headL, headR].forEach((b) => {
         if (b.isEmpty()) return;

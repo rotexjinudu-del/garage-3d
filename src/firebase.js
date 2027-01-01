@@ -26,6 +26,7 @@ export const DEFAULT_STATE = {
   plateState: 'LAGOS',
   plateStyle: 'private',
   frontPlate: true,
+  plateMode: 'both',
   updatedAt: Date.now()
 };
 
