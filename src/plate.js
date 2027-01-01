@@ -257,20 +257,6 @@ export class LicensePlateSystem {
 
     this.frontGroup = null;
     this.rearGroup = null;
-    this.pendingAttach = null;
-
-    if (!this.showFront && !this.showRear) {
-      this.pendingAttach = {
-        carGroup,
-        model,
-        forwardDir: forwardDir.clone(),
-        plateHeights,
-        cacheKey,
-        precomputedBox
-      };
-      console.info(`[Plate Auto] deferred (${cacheKey || 'car'} is set to No Plate)`);
-      return;
-    }
     this.showFront = true;
     this.showRear = true;
     this.lastKey = '';
@@ -313,6 +299,20 @@ export class LicensePlateSystem {
     this.disposeGroup(this.rearGroup, carGroup);
     this.frontGroup = null;
     this.rearGroup = null;
+    this.pendingAttach = null;
+
+    if (!this.showFront && !this.showRear) {
+      this.pendingAttach = {
+        carGroup,
+        model,
+        forwardDir: forwardDir.clone(),
+        plateHeights,
+        cacheKey,
+        precomputedBox
+      };
+      console.info(`[Plate Auto] deferred (${cacheKey || 'car'} is set to No Plate)`);
+      return;
+    }
 
     const backwardDir = forwardDir.clone().negate().normalize();
     const rightDir = new THREE.Vector3(-forwardDir.z, 0, forwardDir.x).normalize();
