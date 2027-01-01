@@ -2,7 +2,6 @@ function buildFadeCurve(fadeIn, steps = 32) {
   const curve = new Float32Array(steps);
   for (let i = 0; i < steps; i++) {
     const t = i / (steps - 1);
-    // Equal-power sin/cos crossfade avoids volume dips in the middle of the blend
     curve[i] = fadeIn ? Math.sin(t * Math.PI * 0.5) : Math.cos(t * Math.PI * 0.5);
   }
   return curve;
@@ -13,13 +12,12 @@ const FADE_OUT_CURVE = buildFadeCurve(false);
 
 const AUDIO_PROFILES = {
   panamera: {
-    start: '/start.mp3',
-    loop: '/loop.mp3',
-    idleRate: 0.84,
-    revSpan: 1.38,
-    idleFreq: 1900,
-    revFreqSpan: 5800,
-    gainScale: 1.0
+    synth: 'v8-na',
+    idleRate: 1.0,
+    revSpan: 1.0,
+    idleFreq: 760,
+    revFreqSpan: 4850,
+    gainScale: 1.55
   },
   w206: {
     start: '/w206-start.mp3',
@@ -40,7 +38,7 @@ const AUDIO_PROFILES = {
   }
 };
 
-function makeDistortionCurve(amount = 18) {
+function makeDistortionCurve(amount = 20) {
   const n = 2048;
   const curve = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -54,18 +52,17 @@ function createV12Wave(ctx) {
   const real = new Float32Array(13);
   const imag = new Float32Array([
     0,
-    1.0,   // 6th-order primary V12 firing note
-    0.72,  // 12th-order harmonic
-    0.52,  // 18th-order titanium ring
-    0.34,
-    0.22,
-    0.17,
-    0.11,
-    0.08,
-    0.05,
-    0.038,
-    0.025,
-    0.018
+    1.0, 0.72, 0.52, 0.34, 0.22, 0.17, 0.11, 0.08, 0.05, 0.038, 0.025, 0.018
+  ]);
+  return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
+}
+
+function createV8Wave(ctx) {
+  // Heavier lower harmonics with punchy odd/even exhaust growl for 4.8L cross-plane V8
+  const real = new Float32Array(11);
+  const imag = new Float32Array([
+    0,
+    1.0, 0.84, 0.62, 0.40, 0.28, 0.18, 0.12, 0.075, 0.045, 0.028
   ]);
   return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
 }
@@ -145,17 +142,19 @@ export class EngineAudio {
     this.handoffTimer = null;
     this.watchdogId = null;
 
-    // V12 BiTurbo synthesizer state
+    // Shared real-time synth engine state (V8 NA + V12 BiTurbo)
+    this.v8Wave = null;
     this.v12Wave = null;
     this.noiseBuf = null;
     this.distCurve = makeDistortionCurve(20);
+    this.v8DistCurve = makeDistortionCurve(24);
     this.synthRig = null;
     this.synthIgnitionStart = 0;
     this.synthIgnitionUntil = 0;
     this.synthBoost = 0;
     this.lastSynthNorm = 0;
     this.lastSynthTime = 0;
-    this.lastBovTime = 0;
+    this.lastOverrunTime = 0;
 
     this.currentRate = this.profile.idleRate;
     this.lastTickCtxTime = 0;
@@ -167,6 +166,7 @@ export class EngineAudio {
 
   ensureSynthAssets() {
     if (!this.ctx) return;
+    if (!this.v8Wave) this.v8Wave = createV8Wave(this.ctx);
     if (!this.v12Wave) this.v12Wave = createV12Wave(this.ctx);
     if (!this.noiseBuf) this.noiseBuf = createNoiseBuffer(this.ctx, 2.0);
   }
@@ -318,72 +318,88 @@ export class EngineAudio {
     }, 45);
   }
 
-  // ---------- Real-Time 6.0L V12 BiTurbo Synthesizer (Pagani) ----------
-  playStarterCrank(now) {
+  // ---------- Real-Time Multi-Engine Synthesizer (V8 NA + V12 BiTurbo) ----------
+  playStarterCrank(now, type) {
     if (!this.ctx || !this.noiseBuf) return;
+    const isV8 = type === 'v8-na';
 
-    // 1. Quiet high-torque electric starter gear whine
+    // 1. Quiet electric starter pinion gear whine (deeper on 4.8L V8)
     const motorOsc = this.ctx.createOscillator();
     motorOsc.type = 'triangle';
-    motorOsc.frequency.setValueAtTime(1060, now);
-    motorOsc.frequency.linearRampToValueAtTime(1290, now + 0.44);
+    motorOsc.frequency.setValueAtTime(isV8 ? 820 : 1060, now);
+    motorOsc.frequency.linearRampToValueAtTime(isV8 ? 980 : 1290, now + (isV8 ? 0.52 : 0.44));
     const motorBp = this.ctx.createBiquadFilter();
     motorBp.type = 'bandpass';
-    motorBp.frequency.value = 1180;
+    motorBp.frequency.value = isV8 ? 910 : 1180;
     motorBp.Q.value = 5.0;
     const motorGain = this.ctx.createGain();
     motorGain.gain.setValueAtTime(0.0001, now);
-    motorGain.gain.linearRampToValueAtTime(0.055, now + 0.04);
-    motorGain.gain.setValueAtTime(0.055, now + 0.36);
-    motorGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.47);
+    motorGain.gain.linearRampToValueAtTime(isV8 ? 0.048 : 0.055, now + 0.04);
+    motorGain.gain.setValueAtTime(isV8 ? 0.048 : 0.055, now + (isV8 ? 0.43 : 0.36));
+    motorGain.gain.exponentialRampToValueAtTime(0.0001, now + (isV8 ? 0.56 : 0.47));
     motorOsc.connect(motorBp).connect(motorGain).connect(this.masterGain);
     motorOsc.start(now);
-    motorOsc.stop(now + 0.49);
+    motorOsc.stop(now + (isV8 ? 0.58 : 0.49));
 
-    // 2. Four rhythmic V12 compression chugs (low thump + intake/crankcase air pulse)
-    const chugOffsets = [0.02, 0.13, 0.24, 0.345];
+    // 2. Rhythmic compression chugs (heavier & slightly slower on 4.8L V8)
+    const chugOffsets = isV8 ? [0.02, 0.155, 0.295, 0.43] : [0.02, 0.13, 0.24, 0.345];
     chugOffsets.forEach((off, i) => {
       const t = now + off;
       const thump = this.ctx.createOscillator();
       thump.type = 'sine';
-      thump.frequency.setValueAtTime(88 + i * 7, t);
-      thump.frequency.exponentialRampToValueAtTime(38, t + 0.095);
+      thump.frequency.setValueAtTime((isV8 ? 72 : 88) + i * (isV8 ? 5 : 7), t);
+      thump.frequency.exponentialRampToValueAtTime(isV8 ? 31 : 38, t + (isV8 ? 0.115 : 0.095));
       const thumpGain = this.ctx.createGain();
       thumpGain.gain.setValueAtTime(0.0001, t);
-      thumpGain.gain.linearRampToValueAtTime(0.30, t + 0.014);
-      thumpGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.105);
+      thumpGain.gain.linearRampToValueAtTime(isV8 ? 0.38 : 0.30, t + 0.015);
+      thumpGain.gain.exponentialRampToValueAtTime(0.0001, t + (isV8 ? 0.125 : 0.105));
       thump.connect(thumpGain).connect(this.masterGain);
       thump.start(t);
-      thump.stop(t + 0.115);
+      thump.stop(t + (isV8 ? 0.135 : 0.115));
 
       const chuff = this.ctx.createBufferSource();
       chuff.buffer = this.noiseBuf;
       const chuffBp = this.ctx.createBiquadFilter();
       chuffBp.type = 'bandpass';
-      chuffBp.frequency.value = 300 + i * 35;
-      chuffBp.Q.value = 1.7;
+      chuffBp.frequency.value = (isV8 ? 220 : 300) + i * 30;
+      chuffBp.Q.value = 1.6;
       const chuffGain = this.ctx.createGain();
       chuffGain.gain.setValueAtTime(0.0001, t);
-      chuffGain.gain.linearRampToValueAtTime(0.16, t + 0.018);
-      chuffGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      chuffGain.gain.linearRampToValueAtTime(isV8 ? 0.19 : 0.16, t + 0.02);
+      chuffGain.gain.exponentialRampToValueAtTime(0.0001, t + (isV8 ? 0.11 : 0.09));
       chuff.connect(chuffBp).connect(chuffGain).connect(this.masterGain);
-      chuff.start(t, Math.random() * 1.1, 0.105);
+      chuff.start(t, Math.random() * 1.1, 0.12);
     });
 
-    // 3. Cold-start combustion catch bark at 0.43s
-    const catchT = now + 0.43;
+    // 3. Cold-start combustion catch bark
+    const catchT = now + (isV8 ? 0.51 : 0.43);
     const bark = this.ctx.createBufferSource();
     bark.buffer = this.noiseBuf;
     const barkLp = this.ctx.createBiquadFilter();
     barkLp.type = 'lowpass';
-    barkLp.frequency.setValueAtTime(680, catchT);
-    barkLp.frequency.exponentialRampToValueAtTime(170, catchT + 0.36);
+    barkLp.frequency.setValueAtTime(isV8 ? 520 : 680, catchT);
+    barkLp.frequency.exponentialRampToValueAtTime(isV8 ? 115 : 170, catchT + 0.40);
     const barkGain = this.ctx.createGain();
     barkGain.gain.setValueAtTime(0.0001, catchT);
-    barkGain.gain.linearRampToValueAtTime(0.48, catchT + 0.025);
-    barkGain.gain.exponentialRampToValueAtTime(0.0001, catchT + 0.40);
+    barkGain.gain.linearRampToValueAtTime(isV8 ? 0.56 : 0.48, catchT + 0.026);
+    barkGain.gain.exponentialRampToValueAtTime(0.0001, catchT + 0.44);
     bark.connect(barkLp).connect(barkGain).connect(this.masterGain);
-    bark.start(catchT, 0.12, 0.42);
+    bark.start(catchT, 0.12, 0.46);
+
+    if (isV8) {
+      // Extra low-end chest boom on V8 ignition catch
+      const boom = this.ctx.createOscillator();
+      boom.type = 'sine';
+      boom.frequency.setValueAtTime(98, catchT);
+      boom.frequency.exponentialRampToValueAtTime(40, catchT + 0.28);
+      const boomGain = this.ctx.createGain();
+      boomGain.gain.setValueAtTime(0.0001, catchT);
+      boomGain.gain.linearRampToValueAtTime(0.45, catchT + 0.02);
+      boomGain.gain.exponentialRampToValueAtTime(0.0001, catchT + 0.30);
+      boom.connect(boomGain).connect(this.masterGain);
+      boom.start(catchT);
+      boom.stop(catchT + 0.32);
+    }
   }
 
   startSynthRig(withIgnition = false) {
@@ -391,15 +407,179 @@ export class EngineAudio {
     this.ensureSynthAssets();
     this.stopSynthRig(0.08);
 
+    const type = this.profile.synth;
+    if (type === 'v8-na') {
+      this.startV8Rig(withIgnition);
+    } else {
+      this.startV12Rig(withIgnition);
+    }
+  }
+
+  startV8Rig(withIgnition = false) {
     const now = this.ctx.currentTime;
     const rigGain = this.ctx.createGain();
     rigGain.gain.setValueAtTime(0.0001, now);
 
     if (withIgnition) {
-      this.playStarterCrank(now);
+      this.playStarterCrank(now, 'v8-na');
+      this.synthIgnitionStart = now;
+      this.synthIgnitionUntil = now + 1.85;
+      rigGain.gain.setValueAtTime(0.0001, now + 0.48);
+      rigGain.gain.linearRampToValueAtTime(1.26, now + 0.60);
+      rigGain.gain.linearRampToValueAtTime(0.95, now + 1.35);
+    } else {
+      this.synthIgnitionUntil = 0;
+      rigGain.gain.linearRampToValueAtTime(0.95, now + 0.28);
+    }
+
+    const preDriveGain = this.ctx.createGain();
+    preDriveGain.gain.value = 0.72;
+
+    const shaper = this.ctx.createWaveShaper();
+    shaper.curve = this.v8DistCurve;
+    shaper.oversample = '2x';
+
+    // Deep 4.8L V8 exhaust chest + muscular mid-bark
+    const chestPeak = this.ctx.createBiquadFilter();
+    chestPeak.type = 'peaking';
+    chestPeak.frequency.value = 135;
+    chestPeak.Q.value = 1.05;
+    chestPeak.gain.value = 7.5;
+
+    const growlPeak = this.ctx.createBiquadFilter();
+    growlPeak.type = 'peaking';
+    growlPeak.frequency.value = 620;
+    growlPeak.Q.value = 1.4;
+    growlPeak.gain.value = 4.5;
+
+    // 2nd crank order deep sub-rumble (fireHz * 0.5)
+    const subOsc = this.ctx.createOscillator();
+    subOsc.type = 'triangle';
+    subOsc.frequency.value = 24;
+    const subGain = this.ctx.createGain();
+    subGain.gain.value = 0.64;
+
+    // 3rd crank order cross-plane V8 burble (fireHz * 0.75) — signature uneven V8 chop
+    const crossOsc = this.ctx.createOscillator();
+    crossOsc.type = 'sawtooth';
+    crossOsc.frequency.value = 36;
+    const crossLp = this.ctx.createBiquadFilter();
+    crossLp.type = 'lowpass';
+    crossLp.frequency.value = 260;
+    crossLp.Q.value = 1.2;
+    const crossGain = this.ctx.createGain();
+    crossGain.gain.value = 0.44;
+
+    // Dual cross-plane V8 cylinder banks (4th crank order = RPM / 15)
+    const bankLOsc = this.ctx.createOscillator();
+    bankLOsc.setPeriodicWave(this.v8Wave);
+    bankLOsc.frequency.value = 48;
+    const bankLGain = this.ctx.createGain();
+    bankLGain.gain.value = 0.56;
+
+    const bankROsc = this.ctx.createOscillator();
+    bankROsc.setPeriodicWave(this.v8Wave);
+    bankROsc.frequency.value = 48.38;
+    const bankRGain = this.ctx.createGain();
+    bankRGain.gain.value = 0.54;
+
+    // 8th crank order NA V8 roar layer (builds smoothly with RPM)
+    const roarOsc = this.ctx.createOscillator();
+    roarOsc.type = 'sawtooth';
+    roarOsc.frequency.value = 96;
+    const roarBp = this.ctx.createBiquadFilter();
+    roarBp.type = 'bandpass';
+    roarBp.frequency.value = 380;
+    roarBp.Q.value = 1.3;
+    const roarGain = this.ctx.createGain();
+    roarGain.gain.value = 0.06;
+
+    // Combustion turbulence FM grit
+    const roughNoiseSrc = this.ctx.createBufferSource();
+    roughNoiseSrc.buffer = this.noiseBuf;
+    roughNoiseSrc.loop = true;
+    const roughLp = this.ctx.createBiquadFilter();
+    roughLp.type = 'lowpass';
+    roughLp.frequency.value = 42;
+    const roughDepthL = this.ctx.createGain();
+    roughDepthL.gain.value = 34;
+    const roughDepthR = this.ctx.createGain();
+    roughDepthR.gain.value = -28;
+
+    // Lumpy 1st-order cross-plane idle chop (12 Hz at 720 RPM idle)
+    const crankLfo = this.ctx.createOscillator();
+    crankLfo.type = 'sine';
+    crankLfo.frequency.value = 12;
+    const crankDepth = this.ctx.createGain();
+    crankDepth.gain.value = 0.11;
+
+    // Quad-tailpipe exhaust gas rasp
+    const raspSrc = this.ctx.createBufferSource();
+    raspSrc.buffer = this.noiseBuf;
+    raspSrc.loop = true;
+    const raspBp = this.ctx.createBiquadFilter();
+    raspBp.type = 'bandpass';
+    raspBp.frequency.value = 180;
+    raspBp.Q.value = 1.3;
+    const raspGain = this.ctx.createGain();
+    raspGain.gain.value = 0.17;
+
+    subOsc.connect(subGain).connect(preDriveGain);
+    crossOsc.connect(crossLp).connect(crossGain).connect(preDriveGain);
+    bankLOsc.connect(bankLGain).connect(preDriveGain);
+    bankROsc.connect(bankRGain).connect(preDriveGain);
+    roarOsc.connect(roarBp).connect(roarGain).connect(preDriveGain);
+    raspSrc.connect(raspBp).connect(raspGain).connect(preDriveGain);
+
+    roughNoiseSrc.connect(roughLp);
+    roughLp.connect(roughDepthL).connect(bankLOsc.detune);
+    roughLp.connect(roughDepthR).connect(bankROsc.detune);
+    crankLfo.connect(crankDepth).connect(preDriveGain.gain);
+
+    preDriveGain.connect(shaper).connect(chestPeak).connect(growlPeak).connect(rigGain);
+    rigGain.connect(this.filter);
+
+    const sources = [subOsc, crossOsc, bankLOsc, bankROsc, roarOsc, roughNoiseSrc, crankLfo, raspSrc];
+    sources.forEach((s) => s.start(now));
+
+    this.synthBoost = 0;
+    this.lastSynthNorm = 0;
+    this.lastSynthTime = now;
+    this.synthRig = {
+      type: 'v8-na',
+      rigGain,
+      preDriveGain,
+      growlPeak,
+      subOsc,
+      subGain,
+      crossOsc,
+      crossLp,
+      crossGain,
+      bankLOsc,
+      bankROsc,
+      roarOsc,
+      roarBp,
+      roarGain,
+      roughLp,
+      roughDepthL,
+      roughDepthR,
+      crankLfo,
+      crankDepth,
+      raspBp,
+      raspGain,
+      sources
+    };
+  }
+
+  startV12Rig(withIgnition = false) {
+    const now = this.ctx.currentTime;
+    const rigGain = this.ctx.createGain();
+    rigGain.gain.setValueAtTime(0.0001, now);
+
+    if (withIgnition) {
+      this.playStarterCrank(now, 'v12-biturbo');
       this.synthIgnitionStart = now;
       this.synthIgnitionUntil = now + 1.65;
-      // Engine fires on the 4th compression chug (0.41s)
       rigGain.gain.setValueAtTime(0.0001, now + 0.40);
       rigGain.gain.linearRampToValueAtTime(1.18, now + 0.51);
       rigGain.gain.linearRampToValueAtTime(0.92, now + 1.15);
@@ -415,7 +595,6 @@ export class EngineAudio {
     shaper.curve = this.distCurve;
     shaper.oversample = '2x';
 
-    // Warm 6.0L low-mid chest + titanium quad-exhaust resonance
     const bodyPeak = this.ctx.createBiquadFilter();
     bodyPeak.type = 'peaking';
     bodyPeak.frequency.value = 250;
@@ -428,14 +607,12 @@ export class EngineAudio {
     titaniumPeak.Q.value = 1.8;
     titaniumPeak.gain.value = 4.5;
 
-    // 3rd-order displacement sub-rumble
     const subOsc = this.ctx.createOscillator();
     subOsc.type = 'triangle';
     subOsc.frequency.value = 44;
     const subGain = this.ctx.createGain();
     subGain.gain.value = 0.58;
 
-    // Dual slightly detuned V12 cylinder banks (6th-order firing note)
     const bankLOsc = this.ctx.createOscillator();
     bankLOsc.setPeriodicWave(this.v12Wave);
     bankLOsc.frequency.value = 88;
@@ -448,7 +625,6 @@ export class EngineAudio {
     const bankRGain = this.ctx.createGain();
     bankRGain.gain.value = 0.50;
 
-    // High-RPM 12th-order titanium howl layer (builds past 3,500 RPM)
     const howlOsc = this.ctx.createOscillator();
     howlOsc.type = 'sawtooth';
     howlOsc.frequency.value = 176;
@@ -459,7 +635,6 @@ export class EngineAudio {
     const howlGain = this.ctx.createGain();
     howlGain.gain.value = 0.03;
 
-    // Filtered-noise FM combustion texture (eliminates static synth-organ feel)
     const roughNoiseSrc = this.ctx.createBufferSource();
     roughNoiseSrc.buffer = this.noiseBuf;
     roughNoiseSrc.loop = true;
@@ -471,14 +646,12 @@ export class EngineAudio {
     const roughDepthR = this.ctx.createGain();
     roughDepthR.gain.value = -22;
 
-    // Subtle 1st-order crank shaft lope at idle
     const crankLfo = this.ctx.createOscillator();
     crankLfo.type = 'sine';
     crankLfo.frequency.value = 14.5;
     const crankDepth = this.ctx.createGain();
     crankDepth.gain.value = 0.055;
 
-    // Exhaust gas flow rasp
     const raspSrc = this.ctx.createBufferSource();
     raspSrc.buffer = this.noiseBuf;
     raspSrc.loop = true;
@@ -489,7 +662,6 @@ export class EngineAudio {
     const raspGain = this.ctx.createGain();
     raspGain.gain.value = 0.16;
 
-    // Twin-Turbo spool: primarily high-Q pressurized air rush + faint compressor whistle
     const turboAirSrc = this.ctx.createBufferSource();
     turboAirSrc.buffer = this.noiseBuf;
     turboAirSrc.loop = true;
@@ -506,7 +678,6 @@ export class EngineAudio {
     const turboOscGain = this.ctx.createGain();
     turboOscGain.gain.value = 0.0001;
 
-    // Wire engine voice graph
     subOsc.connect(subGain).connect(preDriveGain);
     bankLOsc.connect(bankLGain).connect(preDriveGain);
     bankROsc.connect(bankRGain).connect(preDriveGain);
@@ -533,6 +704,7 @@ export class EngineAudio {
     this.lastSynthNorm = 0;
     this.lastSynthTime = now;
     this.synthRig = {
+      type: 'v12-biturbo',
       rigGain,
       preDriveGain,
       titaniumPeak,
@@ -581,11 +753,47 @@ export class EngineAudio {
     }, (safeFade + 0.08) * 1000);
   }
 
+  triggerV8Overrun(level) {
+    if (!this.ctx || !this.noiseBuf || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    // Deep naturally aspirated V8 exhaust burbles & crackle pops (no turbo BOV)
+    const popCount = 3 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < popCount; i++) {
+      const t = now + 0.06 + i * (0.075 + Math.random() * 0.07);
+      const popSrc = this.ctx.createBufferSource();
+      popSrc.buffer = this.noiseBuf;
+      const popBp = this.ctx.createBiquadFilter();
+      popBp.type = 'bandpass';
+      popBp.frequency.value = 115 + Math.random() * 145;
+      popBp.Q.value = 1.4;
+      const popGain = this.ctx.createGain();
+      const popAmp = (0.24 + Math.random() * 0.18) * Math.min(1, level + 0.25);
+      popGain.gain.setValueAtTime(0.0001, t);
+      popGain.gain.linearRampToValueAtTime(popAmp, t + 0.009);
+      popGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
+      popSrc.connect(popBp).connect(popGain).connect(this.masterGain);
+      popSrc.start(t, Math.random() * 1.2, 0.11);
+
+      if (i === 0 || i === 2) {
+        const thud = this.ctx.createOscillator();
+        thud.type = 'sine';
+        thud.frequency.setValueAtTime(92, t);
+        thud.frequency.exponentialRampToValueAtTime(38, t + 0.07);
+        const thudGain = this.ctx.createGain();
+        thudGain.gain.setValueAtTime(0.0001, t);
+        thudGain.gain.linearRampToValueAtTime(0.22 * level, t + 0.008);
+        thudGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+        thud.connect(thudGain).connect(this.masterGain);
+        thud.start(t);
+        thud.stop(t + 0.085);
+      }
+    }
+  }
+
   triggerBovAndPops(boostLevel) {
     if (!this.ctx || !this.noiseBuf || !this.enabled) return;
     const now = this.ctx.currentTime;
 
-    // 1. Huayra twin-turbo wastegate flutter
     const bovSrc = this.ctx.createBufferSource();
     bovSrc.buffer = this.noiseBuf;
     bovSrc.loop = true;
@@ -610,7 +818,6 @@ export class EngineAudio {
     bovSrc.start(now);
     bovSrc.stop(now + 0.48);
 
-    // 2. Titanium exhaust overrun pops
     const popCount = 2 + Math.floor(Math.random() * 3);
     for (let i = 0; i < popCount; i++) {
       const t = now + 0.07 + i * (0.065 + Math.random() * 0.06);
@@ -633,17 +840,84 @@ export class EngineAudio {
 
   updateSynth(rpm) {
     if (!this.ctx) return;
-    if (!this.synthRig) this.startSynthRig(false);
+    if (!this.synthRig || this.synthRig.type !== this.profile.synth) {
+      this.startSynthRig(false);
+    }
     const rig = this.synthRig;
     if (!rig) return;
 
     const now = this.ctx.currentTime;
     const dt = Math.min(0.1, Math.max(0.004, now - (this.lastSynthTime || now)));
     this.lastSynthTime = now;
-
     const liveNorm = Math.min(1, Math.max(0, (rpm - 1800) / 6400));
 
-    // Cold-start RPM bark envelope after 4th compression chug (0.42s -> 1.65s)
+    if (rig.type === 'v8-na') {
+      let flareNorm = 0;
+      if (now < this.synthIgnitionUntil) {
+        const elapsed = now - this.synthIgnitionStart;
+        if (elapsed < 0.49) {
+          flareNorm = 0.0;
+        } else if (elapsed < 0.70) {
+          flareNorm = ((elapsed - 0.49) / 0.21) * 0.34;
+        } else {
+          const decay = Math.max(0, 1 - (elapsed - 0.70) / 1.15);
+          flareNorm = decay * decay * 0.34;
+        }
+      }
+
+      const effNorm = Math.max(liveNorm, flareNorm);
+      // 4.8L V8 acoustic RPM: lumpy 720 RPM idle -> 7,100 RPM redline roar
+      const effRpm = 720 + effNorm * 6380;
+      const fireHz = effRpm / 15; // 4 pulses/rev (48 Hz -> 473 Hz)
+
+      if (
+        liveNorm < this.lastSynthNorm - 0.025 &&
+        this.lastSynthNorm > 0.34 &&
+        now > this.lastOverrunTime + 0.75
+      ) {
+        this.lastOverrunTime = now;
+        this.triggerV8Overrun(this.lastSynthNorm);
+      }
+      this.lastSynthNorm = liveNorm;
+
+      rig.subOsc.frequency.setTargetAtTime(Math.max(18, fireHz * 0.5), now, 0.03);
+      rig.subGain.gain.setTargetAtTime(0.64 - effNorm * 0.28, now, 0.05);
+
+      // Cross-plane 3rd-order burble prominent down low, blends into smooth roar up top
+      rig.crossOsc.frequency.setTargetAtTime(Math.max(24, fireHz * 0.75), now, 0.03);
+      rig.crossLp.frequency.setTargetAtTime(240 + effNorm * 950, now, 0.04);
+      rig.crossGain.gain.setTargetAtTime(0.44 - effNorm * 0.24, now, 0.05);
+
+      rig.bankLOsc.frequency.setTargetAtTime(fireHz, now, 0.028);
+      rig.bankROsc.frequency.setTargetAtTime(fireHz * 1.0078, now, 0.028);
+
+      // 8th-order NA V8 roar opens up progressively under load
+      const roarCurve = Math.pow(effNorm, 1.25);
+      rig.roarOsc.frequency.setTargetAtTime(fireHz * 1.995, now, 0.028);
+      rig.roarBp.frequency.setTargetAtTime(360 + effNorm * 1850, now, 0.04);
+      rig.roarGain.gain.setTargetAtTime(0.06 + roarCurve * 0.50, now, 0.04);
+
+      rig.roughLp.frequency.setTargetAtTime(40 + effNorm * 85, now, 0.05);
+      rig.roughDepthL.gain.setTargetAtTime(34 + effNorm * 42, now, 0.05);
+      rig.roughDepthR.gain.setTargetAtTime(-(28 + effNorm * 38), now, 0.05);
+
+      rig.crankLfo.frequency.setTargetAtTime(Math.max(8, fireHz * 0.25), now, 0.04);
+      rig.crankDepth.gain.setTargetAtTime(0.11 - effNorm * 0.085, now, 0.06);
+
+      rig.raspBp.frequency.setTargetAtTime(175 + effNorm * 960, now, 0.04);
+      rig.raspGain.gain.setTargetAtTime(0.16 + effNorm * 0.24, now, 0.05);
+      rig.preDriveGain.gain.setTargetAtTime(0.70 + effNorm * 1.05, now, 0.045);
+      rig.growlPeak.gain.setTargetAtTime(4.0 + effNorm * 4.5, now, 0.05);
+
+      const targetGain = (0.29 + effNorm * 0.34) * this.profile.gainScale;
+      this.masterGain.gain.setTargetAtTime(targetGain, now, 0.05);
+
+      const targetFreq = this.profile.idleFreq + Math.pow(effNorm, 0.8) * this.profile.revFreqSpan;
+      this.filter.frequency.setTargetAtTime(targetFreq, now, 0.05);
+      return;
+    }
+
+    // V12 BiTurbo update path (Pagani)
     let flareNorm = 0;
     if (now < this.synthIgnitionUntil) {
       const elapsed = now - this.synthIgnitionStart;
@@ -658,11 +932,9 @@ export class EngineAudio {
     }
 
     const effNorm = Math.max(liveNorm, flareNorm);
-    // Acoustic 6.0L V12 RPM: deep 880 RPM idle -> 7,600 RPM titanium redline
     const effRpm = 880 + effNorm * 6720;
-    const fireHz = effRpm / 10; // 6 pulses/rev (88 Hz -> 760 Hz)
+    const fireHz = effRpm / 10;
 
-    // Smooth twin-turbo spool with realistic lag
     const boostTarget = Math.max(0, (liveNorm - 0.15) / 0.85);
     const boostRate = boostTarget > this.synthBoost ? 3.0 : 2.0;
     this.synthBoost += (boostTarget - this.synthBoost) * Math.min(1, dt * boostRate);
@@ -670,9 +942,9 @@ export class EngineAudio {
     if (
       liveNorm < this.lastSynthNorm - 0.022 &&
       this.synthBoost > 0.32 &&
-      now > this.lastBovTime + 0.72
+      now > this.lastOverrunTime + 0.72
     ) {
-      this.lastBovTime = now;
+      this.lastOverrunTime = now;
       this.triggerBovAndPops(this.synthBoost);
     }
     this.lastSynthNorm = liveNorm;
@@ -683,26 +955,22 @@ export class EngineAudio {
     rig.bankLOsc.frequency.setTargetAtTime(fireHz, now, 0.028);
     rig.bankROsc.frequency.setTargetAtTime(fireHz * 1.0056, now, 0.028);
 
-    // Combustion roughness & idle crank lope
     rig.roughLp.frequency.setTargetAtTime(48 + effNorm * 95, now, 0.05);
     rig.roughDepthL.gain.setTargetAtTime(24 + effNorm * 58, now, 0.05);
     rig.roughDepthR.gain.setTargetAtTime(-(20 + effNorm * 52), now, 0.05);
     rig.crankLfo.frequency.setTargetAtTime(Math.max(8, fireHz / 6), now, 0.04);
     rig.crankDepth.gain.setTargetAtTime(0.055 - effNorm * 0.04, now, 0.06);
 
-    // Titanium 12th-order howl kicks in past mid-range
     const howlCurve = Math.pow(Math.max(0, (effNorm - 0.16) / 0.84), 1.4);
     rig.howlOsc.frequency.setTargetAtTime(fireHz * 1.997, now, 0.028);
     rig.howlBp.frequency.setTargetAtTime(560 + effNorm * 2400, now, 0.04);
     rig.howlGain.gain.setTargetAtTime(0.03 + howlCurve * 0.54, now, 0.04);
 
-    // Exhaust rasp & overdrive saturation
     rig.raspBp.frequency.setTargetAtTime(220 + effNorm * 1250, now, 0.04);
     rig.raspGain.gain.setTargetAtTime(0.15 + effNorm * 0.26, now, 0.05);
     rig.preDriveGain.gain.setTargetAtTime(0.64 + effNorm * 1.04, now, 0.045);
     rig.titaniumPeak.gain.setTargetAtTime(4.0 + effNorm * 6.5, now, 0.05);
 
-    // Twin-turbo spool (pressurized air rush + subtle harmonic whistle)
     rig.turboAirBp.frequency.setTargetAtTime(2400 + this.synthBoost * 3400, now, 0.05);
     rig.turboAirGain.gain.setTargetAtTime(0.0001 + Math.pow(this.synthBoost, 1.25) * 0.14, now, 0.06);
     rig.turboOsc.frequency.setTargetAtTime(1950 + this.synthBoost * 2450, now, 0.05);
@@ -711,13 +979,12 @@ export class EngineAudio {
     const targetGain = (0.28 + effNorm * 0.34) * this.profile.gainScale;
     this.masterGain.gain.setTargetAtTime(targetGain, now, 0.05);
 
-    // Non-linear lowpass sweep keeps idle warm & bassy while opening wide on revs
     const lpfCurve = Math.pow(effNorm, 0.85);
     const targetFreq = this.profile.idleFreq + lpfCurve * this.profile.revFreqSpan;
     this.filter.frequency.setTargetAtTime(targetFreq, now, 0.05);
   }
 
-  // ---------- Sample-Based Ignition & Loop Engine (Panamera / W206) ----------
+  // ---------- Sample-Based Ignition & Loop Engine (W206) ----------
   playIgnition() {
     this.engineRunning = true;
     this.sessionId++;
