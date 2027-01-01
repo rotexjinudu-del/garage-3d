@@ -19,6 +19,7 @@ import {
 } from './plate.js';
 import { captureShowroomSnapshot } from './snapshot.js';
 import {
+
   DEFAULT_STATE,
   sanitizeRoomId,
   generateRoomId,
@@ -32,6 +33,8 @@ import {
   update,
   onDisconnect
 } from './firebase.js';
+
+const IS_MOBILE = typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 820);
 
 // ---------- Car Catalog ----------
 const CARS = [
@@ -1070,7 +1073,11 @@ function loadCar(carId) {
         const isArr = Array.isArray(obj.material);
         const mats = isArr ? obj.material : [obj.material];
 
+        const maxTexAniso = IS_MOBILE ? 2 : 4;
         mats.forEach((origMat, idx) => {
+          if (origMat.map && origMat.map.anisotropy > maxTexAniso) origMat.map.anisotropy = maxTexAniso;
+          if (origMat.normalMap && origMat.normalMap.anisotropy > maxTexAniso) origMat.normalMap.anisotropy = maxTexAniso;
+          if (origMat.roughnessMap && origMat.roughnessMap.anisotropy > maxTexAniso) origMat.roughnessMap.anisotropy = maxTexAniso;
           const matName = (origMat.name || '').toLowerCase();
           let nextMat = null;
 
