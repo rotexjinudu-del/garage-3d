@@ -112,7 +112,7 @@ export class ExhaustSmoke {
     }
   }
 
-  attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR) {
+  attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR, precomputedBox = null) {
     this.emitters.forEach((e) => carGroup.remove(e));
     this.emitters = [];
     this.nextEmitter = 0;
@@ -120,7 +120,7 @@ export class ExhaustSmoke {
     this.backwardDir.copy(forwardDir).negate().normalize();
     this.rightDir.copy(rightDir).normalize();
 
-    const carBox = new THREE.Box3().setFromObject(model);
+    const carBox = precomputedBox || new THREE.Box3().setFromObject(model);
     const carSize = carBox.getSize(new THREE.Vector3());
     const carRearDist = Math.max(carSize.x, carSize.z) * 0.5;
 

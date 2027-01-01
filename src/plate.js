@@ -259,6 +259,7 @@ export class LicensePlateSystem {
     this.rearGroup = null;
     this.showFront = true;
     this.lastKey = '';
+    this.mountCache = new Map();
 
     this.updatePlate({ text: 'MAHD-01', state: 'LAGOS', style: 'private' });
   }
@@ -291,43 +292,112 @@ export class LicensePlateSystem {
     });
   }
 
-  attachToCar(carGroup, model, forwardDir, plateHeights = null) {
+  attachToCar(carGroup, model, forwardDir, plateHeights = null, cacheKey = null, precomputedBox = null) {
     this.disposeGroup(this.frontGroup, carGroup);
     this.disposeGroup(this.rearGroup, carGroup);
     this.frontGroup = null;
     this.rearGroup = null;
 
-    model.updateMatrixWorld(true);
-    const carBox = new THREE.Box3().setFromObject(model);
+    const backwardDir = forwardDir.clone().negate().normalize();
+    const rightDir = new THREE.Vector3(-forwardDir.z, 0, forwardDir.x).normalize();
+
+    const mountGroups = (frontPos, rearPos) => {
+      this.frontGroup = this.buildPlateMesh(this.frontMat, 0.30, 0.15);
+      this.frontGroup.position.copy(frontPos);
+      this.frontGroup.lookAt(frontPos.clone().add(forwardDir));
+      this.frontGroup.visible = this.showFront;
+      carGroup.add(this.frontGroup);
+
+      this.rearGroup = this.buildPlateMesh(this.rearMat, 0.31, 0.155);
+      this.rearGroup.position.copy(rearPos);
+      this.rearGroup.lookAt(rearPos.clone().add(backwardDir));
+      carGroup.add(this.rearGroup);
+    };
+
+    const scanT0 = performance.now();
+    const plateNodeRe = /(license.?plate|licence.?plate|num.?plate|number.?plate|reg.?plate|(?:^|[_\-\s])plate(?:[_\-\s]?(?:f|r|front|rear|\d+))?(?:$|[_\-\s.]))/i;
+    const plateRejectRe = /(signal|stalk|skid|kick|scuff|step|sill|name|back|base|floor|pedal|brake|caliper|disc|clutch|wheel|tire|tyre|glass|window|light|lamp|gauge|dash|interior|seat|door|mirror|emblem|badge|logo)/i;
+
+    // Fast path: reuse cached mount coordinates on repeat car swaps (0 raycasts)
+    if (cacheKey && !plateHeights && this.mountCache.has(cacheKey)) {
+      const cached = this.mountCache.get(cacheKey);
+      if (cached.hideNative) {
+        model.traverse((obj) => {
+          if (!obj.isMesh) return;
+          const full = `${obj.parent?.name || ''} ${obj.name || ''}`.toLowerCase();
+          if (plateNodeRe.test(full) && !plateRejectRe.test(full)) obj.visible = false;
+        });
+      }
+      mountGroups(cached.frontPos, cached.rearPos);
+      console.info(`[Plate Auto] cache-hit (${cacheKey}) in ${Math.round(performance.now() - scanT0)}ms`);
+      return;
+    }
+
+    const carBox = precomputedBox || new THREE.Box3().setFromObject(model);
     const carSize = carBox.getSize(new THREE.Vector3());
     const carCenter = carBox.getCenter(new THREE.Vector3());
     const carH = Math.max(0.8, carSize.y);
     const minY = carBox.min.y;
     const halfLen = Math.max(carSize.x, carSize.z) * 0.5;
 
-    const backwardDir = forwardDir.clone().negate().normalize();
-    const rightDir = new THREE.Vector3(-forwardDir.z, 0, forwardDir.x).normalize();
-
-    const plateNodeRe = /(license.?plate|licence.?plate|num.?plate|number.?plate|reg.?plate|(?:^|[_\-\s])plate(?:[_\-\s]?(?:f|r|front|rear|\d+))?(?:$|[_\-\s.]))/i;
-    const plateRejectRe = /(signal|stalk|skid|kick|scuff|step|sill|name|back|base|floor|pedal|brake|caliper|disc|clutch|wheel|tire|tyre|glass|window|light|lamp|gauge|dash|interior|seat|door|mirror|emblem|badge|logo)/i;
     const ignoreMeshRe = /(glass|window|windshield|windscreen|light|lamp|headlight|taillight|signal|stalk|mirror|wheel|tire|tyre|rim|hub|brake|caliper|disc|rotor|seat|dash|steer|interior|cabin|carpet|pedal|gauge|screen|needle|exhaust|muffler|pipe|shadow|plane|floor|ground|collider|dummy)/i;
     const avoidSurfaceRe = /(badge|emblem|logo|star|crest|grill|grille|mesh|vent|intake|diffuser|splitter|lip|spoiler|wing)/i;
     const preferredBodyRe = /(bumper|body|trunk|tailgate|boot|hood|bonnet|chassis|shell|fascia|fender|quarter)/i;
 
     const exteriorMeshes = [];
+    const frontTargets = [];
+    const rearTargets = [];
     const frontBumperBox = new THREE.Box3();
     const rearBumperBox = new THREE.Box3();
     const bodyBox = new THREE.Box3();
     const nativeFront = [];
     const nativeRear = [];
 
+    const tmpCorner = new THREE.Vector3();
+    const getFastWorldBox = (obj) => {
+      if (obj.isSkinnedMesh && obj.boundingBox) {
+        return obj.boundingBox.clone().applyMatrix4(obj.matrixWorld);
+      }
+      if (obj.geometry) {
+        if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+        if (obj.geometry.boundingBox) {
+          return obj.geometry.boundingBox.clone().applyMatrix4(obj.matrixWorld);
+        }
+      }
+      return null;
+    };
+
+    const projectBoxExtents = (box) => {
+      let minFwd = Infinity;
+      let maxFwd = -Infinity;
+      let minLat = Infinity;
+      let maxLat = -Infinity;
+      const xs = [box.min.x, box.max.x];
+      const ys = [box.min.y, box.max.y];
+      const zs = [box.min.z, box.max.z];
+      for (let ix = 0; ix < 2; ix++) {
+        for (let iy = 0; iy < 2; iy++) {
+          for (let iz = 0; iz < 2; iz++) {
+            tmpCorner.set(xs[ix], ys[iy], zs[iz]);
+            const f = tmpCorner.dot(forwardDir);
+            const l = tmpCorner.dot(rightDir);
+            if (f < minFwd) minFwd = f;
+            if (f > maxFwd) maxFwd = f;
+            if (l < minLat) minLat = l;
+            if (l > maxLat) maxLat = l;
+          }
+        }
+      }
+      return { minFwd, maxFwd, minLat, maxLat };
+    };
+
     model.traverse((obj) => {
       if (!obj.isMesh) return;
       const full = `${obj.parent?.name || ''} ${obj.name || ''}`.toLowerCase();
 
-      // Tier 1: Detect native plate meshes on imported GLBs (with size + position guard)
+      // Tier 1: Detect native plate meshes on imported GLBs
       if (plateNodeRe.test(full) && !plateRejectRe.test(full)) {
-        const b = new THREE.Box3().setFromObject(obj);
+        const b = getFastWorldBox(obj) || new THREE.Box3().setFromObject(obj);
         if (!b.isEmpty()) {
           const sz = b.getSize(new THREE.Vector3());
           const ctr = b.getCenter(new THREE.Vector3());
@@ -346,14 +416,25 @@ export class LicensePlateSystem {
         : obj.material?.name || ''
       ).toLowerCase();
       if (ignoreMeshRe.test(full) || /(glass|lighta|wheel1a|caliper|interior|seat|badge)/i.test(matTag)) return;
-      exteriorMeshes.push(obj);
 
-      if (/bumper_f(?:[^a-z]|$)|bumper_front|front_bumper/i.test(full)) {
-        frontBumperBox.expandByObject(obj);
-      } else if (/bumper_r(?:[^a-z]|$)|bumper_rear|rear_bumper/i.test(full)) {
-        rearBumperBox.expandByObject(obj);
-      } else if (preferredBodyRe.test(full)) {
-        bodyBox.expandByObject(obj);
+      exteriorMeshes.push(obj);
+      const b = getFastWorldBox(obj);
+      if (b && !b.isEmpty()) {
+        const ext = projectBoxExtents(b);
+        const overlapsCenter = ext.minLat <= 0.45 && ext.maxLat >= -0.45;
+        if (overlapsCenter && ext.maxFwd > halfLen * 0.40) frontTargets.push(obj);
+        if (overlapsCenter && ext.minFwd < -halfLen * 0.40) rearTargets.push(obj);
+
+        if (/bumper_f(?:[^a-z]|$)|bumper_front|front_bumper/i.test(full)) {
+          frontBumperBox.union(b);
+        } else if (/bumper_r(?:[^a-z]|$)|bumper_rear|rear_bumper/i.test(full)) {
+          rearBumperBox.union(b);
+        } else if (preferredBodyRe.test(full)) {
+          bodyBox.union(b);
+        }
+      } else {
+        frontTargets.push(obj);
+        rearTargets.push(obj);
       }
     });
 
@@ -376,7 +457,7 @@ export class LicensePlateSystem {
       const merged = new THREE.Box3();
       entries.forEach(({ obj, box }) => {
         merged.union(box);
-        obj.visible = false; // Hide stock foreign/blank plate mesh to prevent Z-fighting
+        obj.visible = false;
       });
       const ctr = merged.getCenter(new THREE.Vector3());
       const corners = [
@@ -400,19 +481,39 @@ export class LicensePlateSystem {
       return { pos, mode: 'native-mesh' };
     };
 
+    const castProbe = (targets, outwardDir, inwardDir, centerLat, y, lat, dy) => {
+      const origin = outwardDir
+        .clone()
+        .multiplyScalar(halfLen + 2.0)
+        .addScaledVector(rightDir, centerLat + lat);
+      origin.y = y + dy;
+      raycaster.set(origin, inwardDir);
+      const hits = raycaster.intersectObjects(targets, false);
+      if (!hits.length) return null;
+      const h = hits[0];
+      const reach = h.point.dot(outwardDir);
+      if (reach <= halfLen * 0.55) return null;
+
+      let outDot = 0.85;
+      if (h.face) {
+        normalMatrix.getNormalMatrix(h.object.matrixWorld);
+        tmpNormal.copy(h.face.normal).applyMatrix3(normalMatrix).normalize();
+        outDot = Math.abs(tmpNormal.dot(outwardDir));
+      }
+      const hitName = `${h.object.parent?.name || ''} ${h.object.name || ''}`.toLowerCase();
+      const matName = (Array.isArray(h.object.material) ? '' : h.object.material?.name || '').toLowerCase();
+      const tag = `${hitName} ${matName}`;
+      const avoid = avoidSurfaceRe.test(tag) ? 1 : 0;
+      const solid = !avoid && (preferredBodyRe.test(tag) || tag.includes('paint')) ? 1 : 0;
+      return { reach, outDot, avoid, solid };
+    };
+
+    // Tier 2: Fast 2-stage coarse-to-fine scan (~22 rays per end against corridor meshes only)
     const scanAutoSurface = (outwardDir, isFront, centerLat, clearance, customHeights = null) => {
       const inwardDir = outwardDir.clone().negate();
-      const probes = [
-        [0, 0],
-        [-0.12, 0],
-        [0.12, 0],
-        [0, -0.055],
-        [0, 0.055],
-        [-0.12, -0.055],
-        [0.12, -0.055],
-        [-0.12, 0.055],
-        [0.12, 0.055]
-      ];
+      const targets = (isFront ? frontTargets : rearTargets).length > 0
+        ? (isFront ? frontTargets : rearTargets)
+        : exteriorMeshes;
 
       let heights;
       if (Array.isArray(customHeights) && customHeights.length > 0) {
@@ -420,79 +521,21 @@ export class LicensePlateSystem {
       } else {
         const lo = minY + (isFront ? 0.16 : 0.28) * carH;
         const hi = minY + (isFront ? 0.38 : 0.56) * carH;
-        const steps = isFront ? 18 : 22;
+        const steps = isFront ? 8 : 10;
         heights = [];
         for (let i = 0; i <= steps; i++) {
           heights.push(lo + (hi - lo) * (i / steps));
         }
       }
 
-      const candidates = [];
+      // Pass 1 (Coarse): single center ray per height
+      const coarse = [];
       for (const y of heights) {
-        const reaches = [];
-        let maxReach = -Infinity;
-        let outDotSum = 0;
-        let hitCount = 0;
-        let avoidCount = 0;
-        let solidCount = 0;
-
-        for (let idx = 0; idx < probes.length; idx++) {
-          const [lat, dy] = probes[idx];
-          const origin = outwardDir
-            .clone()
-            .multiplyScalar(halfLen + 2.0)
-            .addScaledVector(rightDir, centerLat + lat);
-          origin.y = y + dy;
-          raycaster.set(origin, inwardDir);
-          const hits = raycaster.intersectObjects(exteriorMeshes, false);
-
-          if (hits.length > 0) {
-            const h = hits[0];
-            const reach = h.point.dot(outwardDir);
-            if (reach > halfLen * 0.55) {
-              reaches[idx] = reach;
-              hitCount++;
-              if (reach > maxReach) maxReach = reach;
-
-              if (h.face) {
-                normalMatrix.getNormalMatrix(h.object.matrixWorld);
-                tmpNormal.copy(h.face.normal).applyMatrix3(normalMatrix).normalize();
-                outDotSum += Math.abs(tmpNormal.dot(outwardDir));
-              } else {
-                outDotSum += 0.85;
-              }
-
-              const hitName = `${h.object.parent?.name || ''} ${h.object.name || ''}`.toLowerCase();
-              const matName = (Array.isArray(h.object.material) ? '' : h.object.material?.name || '').toLowerCase();
-              const tag = `${hitName} ${matName}`;
-              if (avoidSurfaceRe.test(tag)) avoidCount++;
-              else if (preferredBodyRe.test(tag) || tag.includes('paint')) solidCount++;
-            }
-          }
-        }
-
-        if (hitCount < 6 || reaches[0] === undefined) continue;
-
-        const rC = reaches[0];
-        const rL = reaches[1] ?? rC;
-        const rR = reaches[2] ?? rC;
-        const rB = reaches[3] ?? rC;
-        const rT = reaches[4] ?? rC;
-
-        candidates.push({
-          y,
-          centerReach: rC,
-          maxReach,
-          outDot: outDotSum / hitCount,
-          vertDiff: Math.abs(rT - rB),
-          horizCurve: Math.abs(rC - 0.5 * (rL + rR)),
-          symDiff: Math.abs(rL - rR),
-          avoidFrac: avoidCount / hitCount,
-          solidFrac: solidCount / hitCount
-        });
+        const cHit = castProbe(targets, outwardDir, inwardDir, centerLat, y, 0, 0);
+        if (cHit) coarse.push({ y, cHit });
       }
 
-      if (candidates.length === 0) {
+      if (coarse.length === 0) {
         const fb = outwardDir
           .clone()
           .multiplyScalar(halfLen + 0.015)
@@ -501,37 +544,76 @@ export class LicensePlateSystem {
         return { pos: fb, mode: 'fallback' };
       }
 
-      if (Array.isArray(customHeights) && customHeights.length > 0) {
-        const first = candidates[0];
-        const pos = outwardDir
-          .clone()
-          .multiplyScalar(first.maxReach + clearance)
-          .addScaledVector(rightDir, centerLat);
-        pos.y = first.y;
-        return { pos, mode: 'override' };
-      }
-
-      const bandMaxReach = Math.max(...candidates.map((c) => c.centerReach));
+      const bandMaxReach = Math.max(...coarse.map((c) => c.cHit.reach));
       const idealY = minY + (isFront ? 0.27 : 0.42) * carH;
 
-      let best = candidates[0];
-      let bestScore = -Infinity;
-      for (const c of candidates) {
-        const recess = Math.max(0, bandMaxReach - c.centerReach);
-        const recessPenalty = isFront ? recess * 4.5 : Math.max(0, recess - 0.18) * 6.0;
-        const score =
-          c.outDot * (isFront ? 2.4 : 2.6)
-          - c.vertDiff * (isFront ? 14.0 : 15.0)
-          - c.horizCurve * 12.0
-          - c.symDiff * 8.0
-          - recessPenalty
-          - c.avoidFrac * (isFront ? 2.2 : 2.0)
-          + c.solidFrac * 0.45
-          - Math.abs((c.y - idealY) / carH) * 0.35;
+      let shortlist;
+      if (Array.isArray(customHeights) && customHeights.length > 0) {
+        shortlist = [coarse[0]];
+      } else {
+        shortlist = coarse
+          .map((c) => {
+            const recess = Math.max(0, bandMaxReach - c.cHit.reach);
+            const recessPen = isFront ? recess * 4.5 : Math.max(0, recess - 0.18) * 6.0;
+            const prelim =
+              c.cHit.outDot * 2.5
+              - recessPen
+              - c.cHit.avoid * 2.0
+              + c.cHit.solid * 0.45
+              - Math.abs((c.y - idealY) / carH) * 0.35;
+            return { ...c, prelim };
+          })
+          .sort((a, b) => b.prelim - a.prelim)
+          .slice(0, 3);
+      }
 
-        if (score > bestScore) {
+      // Pass 2 (Fine): 4-point cross on only the top 3 heights
+      const fineProbes = [
+        [-0.12, 0],
+        [0.12, 0],
+        [0, -0.055],
+        [0, 0.055]
+      ];
+
+      let best = null;
+      let bestScore = -Infinity;
+      for (const item of shortlist) {
+        const hits = [item.cHit];
+        const reaches = [item.cHit.reach];
+        for (let i = 0; i < fineProbes.length; i++) {
+          const [lat, dy] = fineProbes[i];
+          const pHit = castProbe(targets, outwardDir, inwardDir, centerLat, item.y, lat, dy);
+          if (pHit) {
+            hits.push(pHit);
+            reaches[i + 1] = pHit.reach;
+          }
+        }
+
+        const rC = reaches[0];
+        const rL = reaches[1] ?? rC;
+        const rR = reaches[2] ?? rC;
+        const rB = reaches[3] ?? rC;
+        const rT = reaches[4] ?? rC;
+        const maxReach = Math.max(...hits.map((h) => h.reach));
+        const outDot = hits.reduce((s, h) => s + h.outDot, 0) / hits.length;
+        const avoidFrac = hits.reduce((s, h) => s + h.avoid, 0) / hits.length;
+        const solidFrac = hits.reduce((s, h) => s + h.solid, 0) / hits.length;
+        const recess = Math.max(0, bandMaxReach - rC);
+        const recessPenalty = isFront ? recess * 4.5 : Math.max(0, recess - 0.18) * 6.0;
+
+        const score =
+          outDot * (isFront ? 2.4 : 2.6)
+          - Math.abs(rT - rB) * (isFront ? 14.0 : 15.0)
+          - Math.abs(rC - 0.5 * (rL + rR)) * 12.0
+          - Math.abs(rL - rR) * 8.0
+          - recessPenalty
+          - avoidFrac * (isFront ? 2.2 : 2.0)
+          + solidFrac * 0.45
+          - Math.abs((item.y - idealY) / carH) * 0.35;
+
+        if (!best || score > bestScore) {
           bestScore = score;
-          best = c;
+          best = { y: item.y, maxReach };
         }
       }
 
@@ -540,30 +622,28 @@ export class LicensePlateSystem {
         .multiplyScalar(best.maxReach + clearance)
         .addScaledVector(rightDir, centerLat);
       pos.y = best.y;
-      return { pos, mode: 'auto-scan' };
+      return { pos, mode: Array.isArray(customHeights) ? 'override' : 'auto-scan' };
     };
 
-    // Front Bumper Plate (Tier 1 native lock -> Tier 2 auto-scan)
     const frontMount =
       (!plateHeights?.front ? mountFromNative(nativeFront, forwardDir, 0.016) : null) ||
       scanAutoSurface(forwardDir, true, frontLat, 0.022, plateHeights?.front || null);
-    this.frontGroup = this.buildPlateMesh(this.frontMat, 0.30, 0.15);
-    this.frontGroup.position.copy(frontMount.pos);
-    this.frontGroup.lookAt(frontMount.pos.clone().add(forwardDir));
-    this.frontGroup.visible = this.showFront;
-    carGroup.add(this.frontGroup);
-
-    // Rear Bumper / Trunk Plate (Tier 1 native lock -> Tier 2 auto-scan)
     const rearMount =
       (!plateHeights?.rear ? mountFromNative(nativeRear, backwardDir, 0.016) : null) ||
       scanAutoSurface(backwardDir, false, rearLat, 0.020, plateHeights?.rear || null);
-    this.rearGroup = this.buildPlateMesh(this.rearMat, 0.31, 0.155);
-    this.rearGroup.position.copy(rearMount.pos);
-    this.rearGroup.lookAt(rearMount.pos.clone().add(backwardDir));
-    carGroup.add(this.rearGroup);
+
+    mountGroups(frontMount.pos, rearMount.pos);
+
+    if (cacheKey && !plateHeights) {
+      this.mountCache.set(cacheKey, {
+        frontPos: frontMount.pos.clone(),
+        rearPos: rearMount.pos.clone(),
+        hideNative: nativeFront.length > 0 || nativeRear.length > 0
+      });
+    }
 
     console.info(
-      `[Plate Auto] front=${frontMount.mode} (y=${frontMount.pos.y.toFixed(2)}m) | rear=${rearMount.mode} (y=${rearMount.pos.y.toFixed(2)}m)`
+      `[Plate Auto] front=${frontMount.mode} (y=${frontMount.pos.y.toFixed(2)}m, ${frontTargets.length}m) | rear=${rearMount.mode} (y=${rearMount.pos.y.toFixed(2)}m, ${rearTargets.length}m) in ${Math.round(performance.now() - scanT0)}ms`
     );
   }
 

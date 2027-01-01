@@ -898,20 +898,27 @@ function loadCar(carId) {
       const model = gltf.scene;
       currentCarModel = model;
 
+      const loadT0 = performance.now();
       const rawBox = new THREE.Box3().setFromObject(model);
       const rawSize = rawBox.getSize(new THREE.Vector3());
       const maxLen = Math.max(rawSize.x, rawSize.z);
       const targetLen = car.length || 4.8;
       const scaleFactor = maxLen > 0 ? targetLen / maxLen : 1;
+      const p0 = model.position.clone();
       model.scale.setScalar(scaleFactor);
+
+      const scaledMin = rawBox.min.clone().sub(p0).multiplyScalar(scaleFactor).add(p0);
+      const scaledMax = rawBox.max.clone().sub(p0).multiplyScalar(scaleFactor).add(p0);
+      const scaledCenter = scaledMin.clone().add(scaledMax).multiplyScalar(0.5);
+      model.position.x -= scaledCenter.x;
+      model.position.z -= scaledCenter.z;
+      model.position.y -= scaledMin.y;
       model.updateMatrixWorld(true);
 
-      const box = new THREE.Box3().setFromObject(model);
-      const center = box.getCenter(new THREE.Vector3());
-      model.position.x -= center.x;
-      model.position.z -= center.z;
-      model.position.y -= box.min.y;
-      model.updateMatrixWorld(true);
+      const carBox = new THREE.Box3(
+        new THREE.Vector3(scaledMin.x - scaledCenter.x, 0, scaledMin.z - scaledCenter.z),
+        new THREE.Vector3(scaledMax.x - scaledCenter.x, scaledMax.y - scaledMin.y, scaledMax.z - scaledCenter.z)
+      );
 
       carGroup.add(model);
 
@@ -1048,7 +1055,8 @@ function loadCar(carId) {
               matName === 'w206_glass' ||
               matName === 'w206_glass_f' ||
               matName === 'w206_glass_int' ||
-              matName === 'glass_base'
+              matName === 'glass_base' ||
+              matName === 'glassmtl'
             );
 
           const isHeadlightGlow =
@@ -1145,6 +1153,8 @@ function loadCar(carId) {
               m.roughness = 0.06;
               m.metalness = 0.25;
               m.depthWrite = false;
+              if ('transmission' in m) m.transmission = 0;
+              if ('thickness' in m) m.thickness = 0;
             });
           } else if (matName === 'lighta') {
             nextMat = getStyledMat(origMat, 'pagani_light', (m) => {
@@ -1167,6 +1177,16 @@ function loadCar(carId) {
               m.emissiveIntensity = 0;
               m.toneMapped = false;
               taillightMats.push(m);
+            });
+          }
+
+          if (!nextMat && origMat.transmission > 0) {
+            nextMat = getStyledMat(origMat, 'notrans', (m) => {
+              m.transmission = 0;
+              m.thickness = 0;
+              m.transparent = true;
+              if (m.opacity > 0.75) m.opacity = 0.35;
+              m.depthWrite = false;
             });
           }
 
@@ -1300,8 +1320,9 @@ function loadCar(carId) {
 
       // Align garage, mount twin exhaust emitters, and mount front & rear 3D Nigerian plates
       garage.group.rotation.y = Math.atan2(forwardDir.x, forwardDir.z);
-      exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR);
-      plateSystem.attachToCar(carGroup, model, forwardDir, car.plateHeights || null);
+      exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR, carBox);
+      plateSystem.attachToCar(carGroup, model, forwardDir, car.plateHeights || null, car.id, carBox);
+      console.info(`[Perf] ${car.name} scene setup: ${Math.round(performance.now() - loadT0)}ms`);
 
       const steerCenter = !steerBox.isEmpty()
         ? steerBox.getCenter(new THREE.Vector3())
