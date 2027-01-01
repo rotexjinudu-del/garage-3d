@@ -6,70 +6,34 @@ export const DEFAULT_AVATAR = {
   visible: true,
   name: 'Driver',
   gender: 'male',
-  preset: 'afro',
-  skin: '#5c3522',
-  // Face structure (-1 .. +1)
-  noseWidth: 0.65,
-  noseBridge: -0.45,
-  lipFullness: 0.72,
-  cheekbones: 0.45,
-  jawWidth: 0.25,
-  faceWidth: 0.15,
-  // Body structure (multipliers)
+  preset: 'default',
+  skin: 'original',
+  // Face structure (-1 .. +1, all 0 = untouched original mesh)
+  noseWidth: 0,
+  noseBridge: 0,
+  lipFullness: 0,
+  cheekbones: 0,
+  jawWidth: 0,
+  faceWidth: 0,
+  // Body structure (all 1.0 = untouched original proportions)
   height: 1.0,
-  shoulders: 1.04,
-  chest: 1.04,
-  waist: 0.98,
-  hips: 1.02,
-  muscle: 1.05,
-  // Hair, outfit & stance
-  headgear: 'fade',
-  hairColor: '#121114',
+  shoulders: 1.0,
+  chest: 1.0,
+  waist: 1.0,
+  hips: 1.0,
+  muscle: 1.0,
+  // Hair, outfit & stance (all 'original' = exact downloaded look)
+  headgear: 'original',
+  hairColor: 'original',
   topColor: 'original',
   bottomColor: 'original',
   shoeColor: 'original',
   accentColor: '#e11d48',
-  eyewear: 'shades',
+  eyewear: 'none',
   pose: 'relaxed'
 };
 
 export const FEATURE_PRESETS = {
-  afro: {
-    label: 'Afro-Centric',
-    skin: '#5c3522',
-    noseWidth: 0.68,
-    noseBridge: -0.48,
-    lipFullness: 0.76,
-    cheekbones: 0.48,
-    jawWidth: 0.25,
-    faceWidth: 0.16,
-    headgear: 'fade',
-    hairColor: '#111014'
-  },
-  balanced: {
-    label: 'Balanced',
-    skin: '#9a6642',
-    noseWidth: 0.22,
-    noseBridge: -0.1,
-    lipFullness: 0.3,
-    cheekbones: 0.22,
-    jawWidth: 0.1,
-    faceWidth: 0.05,
-    headgear: 'original',
-    hairColor: '#1c1714'
-  },
-  sculpted: {
-    label: 'Sculpted',
-    skin: '#422518',
-    noseWidth: 0.55,
-    noseBridge: -0.35,
-    lipFullness: 0.62,
-    cheekbones: 0.72,
-    jawWidth: 0.48,
-    faceWidth: 0.1,
-    headgear: 'locs',
-    hairColor: '#111014'
-  },
   default: {
     label: 'Original',
     skin: 'original',
@@ -80,7 +44,43 @@ export const FEATURE_PRESETS = {
     jawWidth: 0,
     faceWidth: 0,
     headgear: 'original',
-    hairColor: '#241c18'
+    hairColor: 'original'
+  },
+  afro: {
+    label: 'Afro-Centric',
+    skin: '#4a2e22',
+    noseWidth: 0.65,
+    noseBridge: -0.45,
+    lipFullness: 0.72,
+    cheekbones: 0.42,
+    jawWidth: 0.22,
+    faceWidth: 0.14,
+    headgear: 'fade',
+    hairColor: '#121114'
+  },
+  sculpted: {
+    label: 'Sculpted',
+    skin: '#362119',
+    noseWidth: 0.52,
+    noseBridge: -0.32,
+    lipFullness: 0.60,
+    cheekbones: 0.65,
+    jawWidth: 0.42,
+    faceWidth: 0.10,
+    headgear: 'locs',
+    hairColor: '#121114'
+  },
+  balanced: {
+    label: 'Warm Brown',
+    skin: '#7d523c',
+    noseWidth: 0.25,
+    noseBridge: -0.12,
+    lipFullness: 0.30,
+    cheekbones: 0.20,
+    jawWidth: 0.10,
+    faceWidth: 0.05,
+    headgear: 'original',
+    hairColor: 'original'
   }
 };
 
@@ -90,14 +90,14 @@ export const AVATAR_OPTIONS = {
     { id: 'female', label: 'Female' }
   ],
   skins: [
-    { id: '#2b160e', label: 'Deep Ebony' },
-    { id: '#422518', label: 'Espresso' },
-    { id: '#5c3522', label: 'Rich Brown' },
-    { id: '#76482e', label: 'Chestnut' },
-    { id: '#9a6642', label: 'Caramel' },
-    { id: '#bd8a62', label: 'Warm Tan' },
-    { id: '#d8ab86', label: 'Light Olive' },
-    { id: 'original', label: 'Original Scan' }
+    { id: 'original', label: 'Original Scan' },
+    { id: '#2a1a14', label: 'Deep Ebony' },
+    { id: '#3b241b', label: 'Espresso' },
+    { id: '#4e3124', label: 'Rich Brown' },
+    { id: '#684331', label: 'Chestnut' },
+    { id: '#875a42', label: 'Caramel' },
+    { id: '#ad7d5e', label: 'Warm Tan' },
+    { id: '#cba080', label: 'Light Olive' }
   ],
   headgears: [
     { id: 'original', label: 'Original' },
@@ -110,7 +110,7 @@ export const AVATAR_OPTIONS = {
     { id: 'helmet', label: 'Helmet' },
     { id: 'skull', label: 'maHd Mask' }
   ],
-  hairColors: ['#111014', '#231915', '#42291c', '#7c4d2b', '#b45309', '#991b1b', '#d4d4d8'],
+  hairColors: ['original', '#111014', '#231915', '#42291c', '#7c4d2b', '#991b1b', '#d4d4d8'],
   outfitColors: ['original', '#15171d', '#f4f4f5', '#991b1b', '#1d4ed8', '#14532d', '#b45309', '#6d28d9'],
   accentColors: ['#e11d48', '#f59e0b', '#22c55e', '#38bdf8', '#f4f4f5', '#a855f7', '#18181b'],
   eyewear: [
@@ -136,7 +136,7 @@ function smoothstep(edge0, edge1, x) {
 }
 
 function hexToRgb(hex) {
-  const clean = (hex || '#5c3522').replace('#', '');
+  const clean = (hex || '#4e3124').replace('#', '');
   const n = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
@@ -189,7 +189,7 @@ export class ShowroomCharacter {
     this.activeGender = null;
     this.loadToken = 0;
     this.rig = null;
-    this.lastAppliedSkin = null;
+    this.lastAppliedSkin = 'original';
 
     this.loadGender(this.config.gender);
   }
@@ -258,14 +258,15 @@ export class ShowroomCharacter {
     const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
     const r = (lo, hi) => +(lo + Math.random() * (hi - lo)).toFixed(2);
     const next = {
-      skin: pick(AVATAR_OPTIONS.skins.filter((s) => s.id !== 'original')).id,
-      noseWidth: r(-0.2, 0.85),
-      noseBridge: r(-0.7, 0.3),
-      lipFullness: r(-0.1, 0.9),
-      cheekbones: r(-0.1, 0.8),
-      jawWidth: r(-0.35, 0.6),
-      faceWidth: r(-0.3, 0.4),
-      height: r(0.93, 1.06),
+      preset: 'custom',
+      skin: pick(AVATAR_OPTIONS.skins).id,
+      noseWidth: r(-0.2, 0.8),
+      noseBridge: r(-0.6, 0.3),
+      lipFullness: r(-0.1, 0.85),
+      cheekbones: r(-0.1, 0.7),
+      jawWidth: r(-0.3, 0.55),
+      faceWidth: r(-0.25, 0.35),
+      height: r(0.94, 1.06),
       shoulders: r(0.92, 1.14),
       chest: r(0.92, 1.14),
       waist: r(0.9, 1.08),
@@ -316,7 +317,7 @@ export class ShowroomCharacter {
     }
 
     this.rig = null;
-    this.lastAppliedSkin = null;
+    this.lastAppliedSkin = 'original';
   }
 
   clearGroupMeshes(grp) {
@@ -353,7 +354,6 @@ export class ShowroomCharacter {
   }
 
   setupLoadedModel(sceneRoot, gender) {
-    // Normalize height to ~1.77m (male) / 1.69m (female) and ground feet at y = 0
     sceneRoot.updateMatrixWorld(true);
     const rawBox = new THREE.Box3().setFromObject(sceneRoot);
     const rawSize = rawBox.getSize(new THREE.Vector3());
@@ -374,7 +374,6 @@ export class ShowroomCharacter {
     this.modelPivot.add(wrapper);
     wrapper.updateMatrixWorld(true);
 
-    // Collect bones & categorize meshes by material name
     const bones = {};
     const restQuats = new Map();
     const restScales = new Map();
@@ -411,12 +410,6 @@ export class ShowroomCharacter {
         if (mat[k] && mat[k].anisotropy > maxAniso) mat[k].anisotropy = maxAniso;
       });
 
-      // Hide Kara's android forehead LED so she reads as a real human driver
-      if (mName.includes('led')) {
-        obj.visible = false;
-        return;
-      }
-
       if (mName.includes('head')) {
         headMesh = obj;
         skinMeshes.push({ mesh: obj, mat, isHead: true });
@@ -449,21 +442,18 @@ export class ShowroomCharacter {
       }
     }
 
-    // Prepare de-quantized Float32 head geometry + exact eye/teeth landmarks for face morphing
-    const faceData = this.prepareFaceMorphData(wrapper, headMesh, eyesMesh, teethMesh);
+    // Read facial landmarks WITHOUT modifying the original GLB vertex buffer yet
+    const faceLandmarks = this.measureFaceLandmarks(headMesh, eyesMesh, teethMesh);
 
-    // Prepare reusable offscreen canvas caches for melanin-accurate skin remapping
-    const skinCaches = this.prepareSkinCaches(skinMeshes);
-
-    // Attach a canonical-oriented mount node inside Head bone for swappable 3D hairstyles & eyewear
+    // Mount an attachment anchor on Head bone centered at the true skull center (derived from eyes)
     let headMount = null;
     const headBone = bones['head'];
-    if (headBone && faceData) {
+    if (headBone && faceLandmarks) {
       headMount = new THREE.Group();
       headMount.name = 'HeadAccessoryMount';
-      const headCenterWorld = faceData.headCenterLocal.clone().applyMatrix4(this.modelPivot.matrixWorld);
+      const anchorWorld = faceLandmarks.skullCenterLocal.clone().applyMatrix4(this.modelPivot.matrixWorld);
       this.modelPivot.parent.add(headMount);
-      headMount.position.copy(headCenterWorld);
+      headMount.position.copy(anchorWorld);
       headMount.quaternion.copy(this.modelPivot.getWorldQuaternion(new THREE.Quaternion()));
       headMount.scale.setScalar(1);
       headMount.updateMatrixWorld(true);
@@ -476,8 +466,11 @@ export class ShowroomCharacter {
       bones,
       restQuats,
       restScales,
-      faceData,
-      skinCaches,
+      headMesh,
+      faceLandmarks,
+      faceData: null,
+      skinMeshes,
+      skinCaches: null,
       hairMeshes,
       topMeshes,
       bottomMeshes,
@@ -486,11 +479,13 @@ export class ShowroomCharacter {
       baseScale
     };
 
-    // Apply all current user customizations immediately
-    this.applySkinTone();
-    this.applyFaceMorphs();
+    // Only mutate original textures/geometry if config differs from original defaults
     this.applyPose();
     this.applyBodyMorphs();
+    if (this.config.skin && this.config.skin !== 'original') {
+      this.applySkinTone();
+    }
+    this.applyFaceMorphs();
     this.applyOutfitColors();
     this.rebuildHeadAttachments();
 
@@ -499,31 +494,11 @@ export class ShowroomCharacter {
     }
   }
 
-  prepareFaceMorphData(wrapper, headMesh, eyesMesh, teethMesh) {
+  measureFaceLandmarks(headMesh, eyesMesh, teethMesh) {
     if (!headMesh || !headMesh.geometry) return null;
     this.modelPivot.updateMatrixWorld(true);
-
-    const geom = headMesh.geometry;
-    const oldPos = geom.attributes.position;
-    if (!oldPos) return null;
-
-    // Convert potentially quantized/interleaved positions to clean Float32Array
-    const count = oldPos.count;
-    const baseLocal = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      baseLocal[i * 3] = oldPos.getX(i);
-      baseLocal[i * 3 + 1] = oldPos.getY(i);
-      baseLocal[i * 3 + 2] = oldPos.getZ(i);
-    }
-    const livePos = new Float32Array(baseLocal);
-    const floatAttr = new THREE.BufferAttribute(livePos, 3);
-    geom.setAttribute('position', floatAttr);
-
     const invPivot = this.modelPivot.matrixWorld.clone().invert();
-    const headToCanon = invPivot.clone().multiply(headMesh.matrixWorld);
-    const canonToHead = headToCanon.clone().invert();
 
-    // Compute exact bounding boxes in canonical modelPivot space (meters, +Y up, +Z front)
     const boxInCanon = (mesh) => {
       if (!mesh || !mesh.geometry) return null;
       const b = new THREE.Box3();
@@ -545,16 +520,6 @@ export class ShowroomCharacter {
     const headCenter = headBox.getCenter(new THREE.Vector3());
     const headSize = headBox.getSize(new THREE.Vector3());
 
-    // Precompute every head vertex in canonical space once (makes real-time slider dragging instant)
-    const baseCanon = new Float32Array(count * 3);
-    const v = new THREE.Vector3();
-    for (let i = 0; i < count; i++) {
-      v.set(baseLocal[i * 3], baseLocal[i * 3 + 1], baseLocal[i * 3 + 2]).applyMatrix4(headToCanon);
-      baseCanon[i * 3] = v.x;
-      baseCanon[i * 3 + 1] = v.y;
-      baseCanon[i * 3 + 2] = v.z;
-    }
-
     const cx = eyesBox ? (eyesBox.min.x + eyesBox.max.x) * 0.5 : headCenter.x;
     const eyeY = eyesBox ? (eyesBox.min.y + eyesBox.max.y) * 0.5 : headBox.min.y + headSize.y * 0.56;
     const eyeZ = eyesBox ? eyesBox.max.z : headBox.max.z - headSize.z * 0.14;
@@ -563,19 +528,13 @@ export class ShowroomCharacter {
     const mouthZ = teethBox ? teethBox.max.z : eyeZ - 0.005;
     const mouthW = teethBox ? clamp(teethBox.max.x - teethBox.min.x, 0.040, 0.068) : ipd * 0.85;
 
-    // Upper-3x3 matrix to map canonical delta vectors back into headMesh local space
-    const deltaMat3 = new THREE.Matrix3().setFromMatrix4(canonToHead);
+    // True skull center sits right behind the eyes (unaffected by long neck geometry)
+    const skullCenterLocal = new THREE.Vector3(cx, eyeY + 0.015, eyeZ - 0.088);
 
     return {
-      geom,
-      posAttr: floatAttr,
-      count,
-      baseLocal,
-      baseCanon,
-      deltaMat3,
       headBox,
-      headCenterLocal: headCenter,
       headSize,
+      skullCenterLocal,
       cx,
       eyeY,
       eyeZ,
@@ -586,14 +545,60 @@ export class ShowroomCharacter {
     };
   }
 
-  applyFaceMorphs() {
-    const fd = this.rig?.faceData;
-    if (!fd) return;
+  ensureFaceMorphData() {
+    if (!this.rig || !this.rig.headMesh || !this.rig.faceLandmarks) return null;
+    if (this.rig.faceData) return this.rig.faceData;
 
-    const {
-      posAttr, count, baseLocal, baseCanon, deltaMat3,
-      cx, eyeY, eyeZ, ipd, mouthY, mouthZ, mouthW
-    } = fd;
+    const headMesh = this.rig.headMesh;
+    const lm = this.rig.faceLandmarks;
+    const geom = headMesh.geometry;
+    const oldPos = geom.attributes.position;
+    if (!oldPos) return null;
+
+    // Save clean rest quaternions/scales so bind-space conversion is exact
+    this.modelPivot.updateMatrixWorld(true);
+    const invPivot = this.modelPivot.matrixWorld.clone().invert();
+    const headToCanon = invPivot.clone().multiply(headMesh.matrixWorld);
+    const canonToHead = headToCanon.clone().invert();
+
+    const count = oldPos.count;
+    const baseLocal = new Float32Array(count * 3);
+    const baseCanon = new Float32Array(count * 3);
+    const v = new THREE.Vector3();
+
+    for (let i = 0; i < count; i++) {
+      const lx = oldPos.getX(i);
+      const ly = oldPos.getY(i);
+      const lz = oldPos.getZ(i);
+      baseLocal[i * 3] = lx;
+      baseLocal[i * 3 + 1] = ly;
+      baseLocal[i * 3 + 2] = lz;
+      v.set(lx, ly, lz).applyMatrix4(headToCanon);
+      baseCanon[i * 3] = v.x;
+      baseCanon[i * 3 + 1] = v.y;
+      baseCanon[i * 3 + 2] = v.z;
+    }
+
+    const livePos = new Float32Array(baseLocal);
+    const floatAttr = new THREE.BufferAttribute(livePos, 3);
+    geom.setAttribute('position', floatAttr);
+
+    const deltaMat3 = new THREE.Matrix3().setFromMatrix4(canonToHead);
+
+    this.rig.faceData = {
+      geom,
+      posAttr: floatAttr,
+      count,
+      baseLocal,
+      baseCanon,
+      deltaMat3,
+      ...lm
+    };
+    return this.rig.faceData;
+  }
+
+  applyFaceMorphs() {
+    if (!this.rig) return;
 
     const noseW = clamp(this.config.noseWidth || 0, -1, 1);
     const noseB = clamp(this.config.noseBridge || 0, -1, 1);
@@ -602,14 +607,28 @@ export class ShowroomCharacter {
     const jaw = clamp(this.config.jawWidth || 0, -1, 1);
     const faceW = clamp(this.config.faceWidth || 0, -1, 1);
 
-    const out = posAttr.array;
-    const hasAny = Math.abs(noseW) + Math.abs(noseB) + Math.abs(lips) + Math.abs(cheeks) + Math.abs(jaw) + Math.abs(faceW) > 0.001;
+    const hasAny =
+      Math.abs(noseW) + Math.abs(noseB) + Math.abs(lips) + Math.abs(cheeks) + Math.abs(jaw) + Math.abs(faceW) > 0.001;
+
+    // Never touch the original GLB vertex buffer if all face sliders are at 0
     if (!hasAny) {
-      out.set(baseLocal);
-      posAttr.needsUpdate = true;
+      if (this.rig.faceData) {
+        this.rig.faceData.posAttr.array.set(this.rig.faceData.baseLocal);
+        this.rig.faceData.posAttr.needsUpdate = true;
+        this.rig.faceData.geom.computeVertexNormals();
+      }
       return;
     }
 
+    const fd = this.ensureFaceMorphData();
+    if (!fd) return;
+
+    const {
+      geom, posAttr, count, baseLocal, baseCanon, deltaMat3,
+      cx, eyeY, eyeZ, ipd, mouthY, mouthZ, mouthW
+    } = fd;
+
+    const out = posAttr.array;
     const spanEM = Math.max(0.045, eyeY - mouthY);
     const noseTipY = mouthY + spanEM * 0.42;
     const noseBridgeY = eyeY - spanEM * 0.10;
@@ -640,7 +659,6 @@ export class ShowroomCharacter {
       const sgnX = dx >= 0 ? 1 : -1;
       const neckMask = smoothstep(neckCutY, neckCutY + 0.026, y);
 
-      // Protect eye sockets so eyelids never clip into eyeballs
       const eyeDistX = Math.abs(adx - ipd * 0.50);
       const eyeDistY = Math.abs(y - eyeY);
       const eyeProtect = 1 - Math.exp(-((eyeDistX / 0.017) ** 2 + (eyeDistY / 0.013) ** 2));
@@ -649,7 +667,6 @@ export class ShowroomCharacter {
       let oy = 0;
       let oz = 0;
 
-      // 1. Nose Width (nostrils / alar base + subtle tip fullness)
       if (noseW !== 0) {
         const wNose =
           Math.exp(-((dx / (ipd * 0.44)) ** 2)) *
@@ -657,12 +674,11 @@ export class ShowroomCharacter {
           smoothstep(eyeZ - 0.022, eyeZ + 0.004, z) *
           eyeProtect;
         if (wNose > 0.002) {
-          ox += sgnX * Math.min(1, adx / 0.013) * wNose * (noseW * 0.0072);
-          oz += Math.exp(-((dx / 0.018) ** 2)) * wNose * (noseW * 0.0024);
+          ox += sgnX * Math.min(1, adx / 0.013) * wNose * (noseW * 0.0068);
+          oz += Math.exp(-((dx / 0.018) ** 2)) * wNose * (noseW * 0.0022);
         }
       }
 
-      // 2. Nose Bridge (negative = flatter/softer bridge, positive = sharper/higher bridge)
       if (noseB !== 0) {
         const wBridge =
           Math.exp(-((dx / 0.016) ** 2)) *
@@ -670,24 +686,22 @@ export class ShowroomCharacter {
           smoothstep(eyeZ - 0.016, eyeZ + 0.005, z) *
           eyeProtect;
         if (wBridge > 0.002) {
-          oz += wBridge * (noseB * 0.0058);
-          ox -= sgnX * Math.min(1, adx / 0.012) * wBridge * (noseB * 0.0026);
+          oz += wBridge * (noseB * 0.0052);
+          ox -= sgnX * Math.min(1, adx / 0.012) * wBridge * (noseB * 0.0022);
         }
       }
 
-      // 3. Lip Fullness (fuller upper & lower lips with clean mouth-line symmetry)
       if (lips !== 0) {
         const wLip =
           Math.exp(-((dx / (mouthW * 0.66)) ** 2)) *
           Math.exp(-(((y - mouthY) / 0.017) ** 2)) *
           smoothstep(mouthZ - 0.022, mouthZ + 0.004, z);
         if (wLip > 0.002) {
-          oz += wLip * (lips * 0.0072);
-          oy += Math.tanh((y - mouthY) / 0.006) * wLip * (lips * 0.0042);
+          oz += wLip * (lips * 0.0065);
+          oy += Math.tanh((y - mouthY) / 0.006) * wLip * (lips * 0.0038);
         }
       }
 
-      // 4. Cheekbones (zygomatic prominence)
       if (cheeks !== 0) {
         const wCheek =
           Math.exp(-(((adx - cheekX) / 0.025) ** 2)) *
@@ -695,12 +709,11 @@ export class ShowroomCharacter {
           smoothstep(eyeZ - 0.068, eyeZ - 0.016, z) *
           eyeProtect;
         if (wCheek > 0.002) {
-          ox += sgnX * wCheek * (cheeks * 0.0068);
-          oz += wCheek * (cheeks * 0.0050);
+          ox += sgnX * wCheek * (cheeks * 0.0062);
+          oz += wCheek * (cheeks * 0.0045);
         }
       }
 
-      // 5. Jaw & Chin structure
       if (jaw !== 0) {
         const wJaw =
           Math.exp(-(((adx - ipd * 0.84) / 0.032) ** 2)) *
@@ -712,18 +725,17 @@ export class ShowroomCharacter {
           Math.exp(-(((y - chinY) / 0.022) ** 2)) *
           smoothstep(mouthZ - 0.036, mouthZ - 0.002, z) *
           neckMask;
-        ox += sgnX * wJaw * (jaw * 0.0078);
-        oz += wChin * (jaw * 0.0048);
+        ox += sgnX * wJaw * (jaw * 0.0072);
+        oz += wChin * (jaw * 0.0044);
       }
 
-      // 6. Overall Face Width
       if (faceW !== 0) {
         const wFace =
           Math.exp(-(((y - (eyeY - 0.02)) / 0.068) ** 2)) *
           smoothstep(eyeZ - 0.088, eyeZ - 0.028, z) *
           neckMask *
           (0.35 + 0.65 * eyeProtect);
-        ox += dx * 0.085 * wFace * faceW;
+        ox += dx * 0.08 * wFace * faceW;
       }
 
       if (ox !== 0 || oy !== 0 || oz !== 0) {
@@ -739,14 +751,18 @@ export class ShowroomCharacter {
     }
 
     posAttr.needsUpdate = true;
+    geom.computeVertexNormals();
   }
 
-  prepareSkinCaches(skinMeshes) {
+  ensureSkinCaches() {
+    if (!this.rig) return [];
+    if (this.rig.skinCaches) return this.rig.skinCaches;
+
     const caches = [];
     const maxDim = this.isMobile ? 512 : 1024;
     const seenMats = new Set();
 
-    skinMeshes.forEach(({ mat, isHead }) => {
+    this.rig.skinMeshes.forEach(({ mat, isHead }) => {
       if (!mat || seenMats.has(mat)) return;
       seenMats.add(mat);
 
@@ -783,7 +799,6 @@ export class ShowroomCharacter {
         const imgData = ctx.getImageData(0, 0, w, h);
         const data = imgData.data;
 
-        // Estimate average skin luminance (ignoring dark UV padding borders)
         let lumaSum = 0;
         let lumaCount = 0;
         for (let i = 0; i < data.length; i += 16) {
@@ -814,6 +829,7 @@ export class ShowroomCharacter {
       caches.push(entry);
     });
 
+    this.rig.skinCaches = caches;
     return caches;
   }
 
@@ -823,23 +839,27 @@ export class ShowroomCharacter {
     this.lastAppliedSkin = skin;
 
     if (skin === 'original') {
-      this.rig.skinCaches.forEach((entry) => {
-        entry.mat.map = entry.origMap;
-        entry.mat.color.copy(entry.origColor);
-        entry.mat.roughness = entry.origRoughness;
-        entry.mat.needsUpdate = true;
-      });
+      if (this.rig.skinCaches) {
+        this.rig.skinCaches.forEach((entry) => {
+          entry.mat.map = entry.origMap;
+          entry.mat.color.copy(entry.origColor);
+          entry.mat.roughness = entry.origRoughness;
+          entry.mat.needsUpdate = true;
+        });
+      }
       return;
     }
 
+    const caches = this.ensureSkinCaches();
     const [tr, tg, tb] = hexToRgb(skin);
     const targetLuma = 0.299 * tr + 0.587 * tg + 0.114 * tb;
-    const darkFactor = clamp((165 - targetLuma) / 135, 0, 1);
-    const shadePow = 1.0 + darkFactor * 0.28;
-    const chromaKeep = 0.55 - darkFactor * 0.26;
-    const targetRoughness = clamp(0.56 - darkFactor * 0.12, 0.42, 0.62);
+    const darkFactor = clamp((160 - targetLuma) / 130, 0, 1);
+    const shadePow = 1.0 + darkFactor * 0.22;
+    const chromaKeep = 0.32 - darkFactor * 0.18;
 
-    this.rig.skinCaches.forEach((entry) => {
+    caches.forEach((entry) => {
+      // Preserve natural matte skin roughness so it never looks glossy or plastic
+      const naturalRough = Math.max(entry.origRoughness || 0.7, 0.72);
       if (entry.ctx && entry.srcData && entry.customTex) {
         const w = entry.canvas.width;
         const h = entry.canvas.height;
@@ -859,8 +879,7 @@ export class ShowroomCharacter {
           const b = src[i + 2];
           const l = 0.299 * r + 0.587 * g + 0.114 * b;
 
-          // Keep very dark eyebrow/lash/crease pixels natural instead of lifting them
-          if (l < 22) {
+          if (l < 24) {
             dst[i] = r;
             dst[i + 1] = g;
             dst[i + 2] = b;
@@ -868,15 +887,15 @@ export class ShowroomCharacter {
             continue;
           }
 
-          const rel = clamp(l * invAvg, 0.08, 1.55);
+          const rel = clamp(l * invAvg, 0.12, 1.42);
           const s = Math.pow(rel, shadePow);
           const cr = r - l;
           const cg = g - l;
           const cb = b - l;
 
           dst[i] = clamp(Math.round(tr * s + cr * chromaKeep), 0, 255);
-          dst[i + 1] = clamp(Math.round(tg * s + cg * chromaKeep * 0.72), 0, 255);
-          dst[i + 2] = clamp(Math.round(tb * s + cb * chromaKeep * 0.62), 0, 255);
+          dst[i + 1] = clamp(Math.round(tg * s + cg * chromaKeep * 0.75), 0, 255);
+          dst[i + 2] = clamp(Math.round(tb * s + cb * chromaKeep * 0.65), 0, 255);
           dst[i + 3] = a;
         }
 
@@ -884,11 +903,11 @@ export class ShowroomCharacter {
         entry.customTex.needsUpdate = true;
         entry.mat.map = entry.customTex;
         entry.mat.color.set('#ffffff');
-        entry.mat.roughness = targetRoughness;
+        entry.mat.roughness = naturalRough;
         entry.mat.needsUpdate = true;
       } else {
         entry.mat.color.set(skin);
-        entry.mat.roughness = targetRoughness;
+        entry.mat.roughness = naturalRough;
         entry.mat.needsUpdate = true;
       }
     });
@@ -912,7 +931,6 @@ export class ShowroomCharacter {
     applyList(this.rig.hairMeshes, this.config.hairColor);
   }
 
-  // Self-calibrating limb direction solver (immune to Mixamo/Blender bone roll differences)
   alignBoneToward(bone, childBone, targetDirCanon, bendWeight = 1.0) {
     if (!bone || !childBone || !bone.parent) return;
     this.modelPivot.updateMatrixWorld(true);
@@ -944,7 +962,6 @@ export class ShowroomCharacter {
     if (!this.rig) return;
     const { bones, restQuats } = this.rig;
 
-    // Reset all bones to clean bind-pose quaternions before solving pose
     restQuats.forEach((q, b) => b.quaternion.copy(q));
     this.modelPivot.updateMatrixWorld(true);
 
@@ -968,7 +985,6 @@ export class ShowroomCharacter {
       this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.06, -0.996, 0.02));
       this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.06, -0.996, -0.02));
     } else if (pose === 'casual') {
-      // One hand on hip, opposite arm relaxed
       this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.58, -0.78, 0.14));
       this.alignBoneToward(lFore, lHand, new THREE.Vector3(-0.78, -0.58, 0.22));
       this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.18, -0.98, 0.08));
@@ -976,7 +992,6 @@ export class ShowroomCharacter {
       this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.09, -0.992, 0.05));
       this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.04, -0.998, -0.02));
     } else if (pose === 'ready') {
-      // Athletic track stance
       this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.28, -0.92, 0.26));
       this.alignBoneToward(lFore, lHand, new THREE.Vector3(-0.12, -0.68, 0.72));
       this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.28, -0.92, 0.22));
@@ -984,7 +999,6 @@ export class ShowroomCharacter {
       this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.10, -0.985, 0.12));
       this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.10, -0.985, -0.08));
     } else {
-      // Natural relaxed showroom stance (cleans Mixamo T-Pose completely)
       this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.16, -0.982, 0.08));
       this.alignBoneToward(lFore, lHand, new THREE.Vector3(0.04, -0.96, 0.26));
       this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.16, -0.982, 0.08));
@@ -993,7 +1007,6 @@ export class ShowroomCharacter {
       this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.05, -0.998, -0.01));
     }
 
-    // Snapshot posed spine/head quaternions for subtle idle breathing
     this.rig.posedHeadQuat = bones['head'] ? bones['head'].quaternion.clone() : null;
     this.rig.posedSpineQuat = bones['spine2'] ? bones['spine2'].quaternion.clone() : null;
   }
@@ -1002,7 +1015,6 @@ export class ShowroomCharacter {
     if (!this.rig) return;
     const { root, bones, restScales } = this.rig;
 
-    // Reset bone scales before applying structured proportions
     restScales.forEach((s, b) => b.scale.copy(s));
 
     const height = clamp(this.config.height || 1, 0.86, 1.12);
@@ -1012,8 +1024,12 @@ export class ShowroomCharacter {
     const hips = clamp(this.config.hips || 1, 0.84, 1.28);
     const muscle = clamp(this.config.muscle || 1, 0.82, 1.24);
 
-    // Overall height scale on model wrapper
     root.scale.set(1, height, 1);
+
+    const isDefaultBody =
+      Math.abs(height - 1) + Math.abs(shoulders - 1) + Math.abs(chest - 1) +
+      Math.abs(waist - 1) + Math.abs(hips - 1) + Math.abs(muscle - 1) < 0.001;
+    if (isDefaultBody) return;
 
     const mulScale = (key, sx, sy, sz) => {
       const b = bones[key];
@@ -1022,23 +1038,11 @@ export class ShowroomCharacter {
       b.scale.set(r.x * sx, r.y * sy, r.z * sz);
     };
 
-    // Hips / Pelvis
     mulScale('hips', hips, 1, 1 + (hips - 1) * 0.85);
-
-    // Waist (counter-scale Hips slightly so Waist acts independently)
-    const waistRelX = waist / hips;
-    const waistRelZ = (1 + (waist - 1) * 0.85) / (1 + (hips - 1) * 0.85);
-    mulScale('spine', waistRelX, 1, waistRelZ);
-
-    // Chest & Shoulders (relative to Waist)
-    const chestRelX = shoulders / waist;
-    const chestRelZ = chest / (1 + (waist - 1) * 0.85);
-    mulScale('spine2', chestRelX, 1, chestRelZ);
-
-    // Counter-scale Neck so head size stays natural regardless of shoulder/chest width!
+    mulScale('spine', waist / hips, 1, (1 + (waist - 1) * 0.85) / (1 + (hips - 1) * 0.85));
+    mulScale('spine2', shoulders / waist, 1, chest / (1 + (waist - 1) * 0.85));
     mulScale('neck', 1 / shoulders, 1 / Math.sqrt(height), 1 / chest);
 
-    // Arms & Legs bulk (counter-scale Hands and Feet so extremities never distort)
     const armBulkX = muscle / shoulders;
     const armBulkZ = muscle / chest;
     ['leftarm', 'rightarm'].forEach((k) => mulScale(k, armBulkX, 1, armBulkZ));
@@ -1055,23 +1059,25 @@ export class ShowroomCharacter {
 
   rebuildHeadAttachments() {
     if (!this.rig) return;
-    const { hairMeshes, headMount, faceData } = this.rig;
+    const { hairMeshes, headMount, faceLandmarks } = this.rig;
     const hg = this.config.headgear || 'original';
 
-    // Show original GLB straight hair ONLY when headgear === 'original'
     hairMeshes.forEach(({ mesh }) => {
       mesh.visible = hg === 'original';
     });
 
-    if (!headMount || !faceData) return;
+    if (!headMount || !faceLandmarks) return;
     this.clearGroupMeshes(headMount);
+
+    const eye = this.config.eyewear || 'none';
+    if (hg === 'original' && eye === 'none') return;
 
     const seg = this.isMobile ? 8 : 12;
     const cast = !this.isMobile;
-    const hairColor = this.config.hairColor || '#111014';
+    const hairHex = this.config.hairColor && this.config.hairColor !== 'original' ? this.config.hairColor : '#121114';
     const accentColor = this.config.accentColor || '#e11d48';
 
-    const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.92, metalness: 0.02 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.92, metalness: 0.02 });
     const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.35, metalness: 0.35 });
     const darkMat = new THREE.MeshStandardMaterial({ color: '#0c0d11', roughness: 0.18, metalness: 0.72 });
     const boneMat = new THREE.MeshStandardMaterial({ color: '#ece9e1', roughness: 0.38, metalness: 0.06 });
@@ -1083,77 +1089,71 @@ export class ShowroomCharacter {
       return m;
     };
 
-    const hCenter = faceData.headCenterLocal;
-    const topY = faceData.headBox.max.y - hCenter.y;
-    const rx = Math.max(0.072, faceData.headSize.x * 0.48);
-    const rz = Math.max(0.088, faceData.headSize.z * 0.48);
-    const eyeRelY = faceData.eyeY - hCenter.y;
-    const eyeRelZ = faceData.eyeZ - hCenter.z;
+    const sc = faceLandmarks.skullCenterLocal;
+    const topY = Math.max(0.085, faceLandmarks.headBox.max.y - sc.y);
+    const rx = 0.082;
+    const rz = 0.098;
+    const eyeRelY = faceLandmarks.eyeY - sc.y;
+    const eyeRelZ = faceLandmarks.eyeZ - sc.z;
 
     if (hg === 'fade') {
-      // Clean tight buzz / wave fade sitting snug on the skull
-      const crown = mk(new THREE.SphereGeometry(rx * 1.07, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
-      crown.scale.set(1.0, 0.88, rz / rx);
-      crown.position.set(0, topY - rx * 0.86, -0.008);
+      const crown = mk(new THREE.SphereGeometry(rx * 1.08, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+      crown.scale.set(1.0, 0.92, rz / rx);
+      crown.position.set(0, topY - rx * 0.78, -0.005);
       headMount.add(crown);
     } else if (hg === 'hightop') {
-      const base = mk(new THREE.SphereGeometry(rx * 1.05, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
-      base.scale.set(1.0, 0.82, rz / rx);
-      base.position.set(0, topY - rx * 0.82, -0.008);
+      const base = mk(new THREE.SphereGeometry(rx * 1.06, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
+      base.scale.set(1.0, 0.85, rz / rx);
+      base.position.set(0, topY - rx * 0.74, -0.005);
       headMount.add(base);
 
-      const top = mk(new THREE.CylinderGeometry(rx * 0.94, rx * 0.88, 0.072, 14), hairMat);
+      const top = mk(new THREE.CylinderGeometry(rx * 0.96, rx * 0.90, 0.072, 14), hairMat);
       top.scale.set(1.0, 1.0, 1.12);
-      top.position.set(0, topY + 0.018, -0.006);
+      top.position.set(0, topY + 0.025, -0.005);
       headMount.add(top);
     } else if (hg === 'afro') {
-      const puff = mk(new THREE.IcosahedronGeometry(rx * 1.56, 2), hairMat);
-      puff.scale.set(1.04, 0.98, 1.04);
-      puff.position.set(0, topY - 0.025, -0.024);
+      const puff = mk(new THREE.IcosahedronGeometry(rx * 1.58, 2), hairMat);
+      puff.scale.set(1.05, 0.98, 1.06);
+      puff.position.set(0, topY - 0.015, -0.02);
       headMount.add(puff);
     } else if (hg === 'locs') {
       const crown = mk(new THREE.SphereGeometry(rx * 1.08, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
       crown.scale.set(1.0, 0.88, rz / rx);
-      crown.position.set(0, topY - rx * 0.82, -0.01);
+      crown.position.set(0, topY - rx * 0.74, -0.008);
       headMount.add(crown);
 
       const lockCount = this.isMobile ? 12 : 16;
       for (let i = 0; i < lockCount; i++) {
         const a = (i / lockCount) * Math.PI * 1.65 - Math.PI * 0.825;
         const loc = mk(new THREE.CapsuleGeometry(0.014, 0.145, 4, 6), hairMat);
-        loc.position.set(
-          Math.sin(a) * (rx * 1.08),
-          topY - 0.075,
-          -Math.cos(a) * (rz * 0.96) - 0.012
-        );
+        loc.position.set(Math.sin(a) * (rx * 1.10), topY - 0.065, -Math.cos(a) * (rz * 0.98) - 0.008);
         loc.rotation.set(0.22 * Math.cos(a), 0, -Math.sin(a) * 0.20);
         headMount.add(loc);
       }
     } else if (hg === 'braids') {
-      // Sculpted cornrow rows sweeping back into hanging rear braids
       const rows = 7;
       for (let i = 0; i < rows; i++) {
         const frac = (i / (rows - 1)) * 2 - 1;
         const rowX = frac * rx * 0.78;
-        const arc = mk(new THREE.TorusGeometry(rz * 0.95, 0.011, 6, 12, Math.PI * 0.92), hairMat);
+        const arc = mk(new THREE.TorusGeometry(rz * 0.98, 0.011, 6, 12, Math.PI * 0.92), hairMat);
         arc.rotation.y = Math.PI / 2;
         arc.rotation.x = -0.1;
-        arc.position.set(rowX, topY - rz * 0.88, -0.01);
+        arc.position.set(rowX, topY - rz * 0.80, -0.006);
         headMount.add(arc);
 
         const tail = mk(new THREE.CapsuleGeometry(0.011, 0.15, 4, 6), hairMat);
-        tail.position.set(rowX * 0.88, topY - 0.15, -(rz * 0.98) - 0.015);
+        tail.position.set(rowX * 0.88, topY - 0.14, -(rz * 1.0) - 0.01);
         tail.rotation.x = 0.14;
         headMount.add(tail);
       }
     } else if (hg === 'cap') {
-      const dome = mk(new THREE.SphereGeometry(rx * 1.15, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54), accentMat);
+      const dome = mk(new THREE.SphereGeometry(rx * 1.16, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54), accentMat);
       dome.scale.set(1.0, 0.92, rz / rx);
-      dome.position.set(0, topY - rx * 0.78, -0.006);
+      dome.position.set(0, topY - rx * 0.72, -0.004);
       headMount.add(dome);
 
-      const brim = mk(new THREE.CylinderGeometry(rx * 1.12, rx * 1.16, 0.011, 14, 1, false, -Math.PI * 0.42, Math.PI * 0.84), accentMat);
-      brim.position.set(0, topY - rx * 0.74, rz * 0.62);
+      const brim = mk(new THREE.CylinderGeometry(rx * 1.14, rx * 1.18, 0.011, 14, 1, false, -Math.PI * 0.42, Math.PI * 0.84), accentMat);
+      brim.position.set(0, topY - rx * 0.68, rz * 0.64);
       brim.rotation.x = 0.12;
       headMount.add(brim);
     } else if (hg === 'helmet') {
@@ -1180,16 +1180,14 @@ export class ShowroomCharacter {
       });
     }
 
-    // Eyewear (skip when wearing full Helmet or Skull mask)
-    const eye = this.config.eyewear || 'none';
     if (hg !== 'helmet' && hg !== 'skull' && eye !== 'none') {
       if (eye === 'shades') {
-        const frame = mk(new THREE.BoxGeometry(faceData.ipd * 2.15, 0.034, 0.016), darkMat);
-        frame.position.set(0, eyeRelY + 0.002, eyeRelZ + 0.019);
+        const frame = mk(new THREE.BoxGeometry(faceLandmarks.ipd * 2.15, 0.034, 0.016), darkMat);
+        frame.position.set(0, eyeRelY + 0.002, eyeRelZ + 0.022);
         headMount.add(frame);
 
         const armL = mk(new THREE.BoxGeometry(0.008, 0.010, rz * 1.05), darkMat);
-        armL.position.set(faceData.ipd * 1.05, eyeRelY + 0.004, eyeRelZ - rz * 0.45);
+        armL.position.set(faceLandmarks.ipd * 1.05, eyeRelY + 0.004, eyeRelZ - rz * 0.45);
         headMount.add(armL);
         const armR = armL.clone();
         armR.position.x = -armL.position.x;
@@ -1203,7 +1201,7 @@ export class ShowroomCharacter {
           emissiveIntensity: 0.30
         });
         const visor = mk(new THREE.CylinderGeometry(rx * 1.12, rx * 1.12, 0.038, seg, 1, true, -Math.PI * 0.36, Math.PI * 0.72), visorMat);
-        visor.position.set(0, eyeRelY + 0.002, eyeRelZ - rx * 0.92);
+        visor.position.set(0, eyeRelY + 0.002, eyeRelZ - rx * 0.88);
         headMount.add(visor);
       }
     }
@@ -1224,7 +1222,6 @@ export class ShowroomCharacter {
     const halfLen = Math.max(size.x, size.z) * 0.5;
     const halfWidth = Math.min(size.x, size.z) * 0.5;
 
-    // Front-left 3/4 stance clear of all door swing arcs (including Pagani butterfly doors)
     const pos = center
       .clone()
       .addScaledVector(forwardDir, halfLen * 0.46)
@@ -1247,7 +1244,6 @@ export class ShowroomCharacter {
       return;
     }
 
-    // Auto-hide during Interior cabin camera so avatar never blocks the view
     if (camera) {
       const dist = camera.position.distanceTo(this.carCenter);
       this.group.visible = dist > 2.05;
