@@ -595,6 +595,19 @@
       .auth-err { font-size: 11px; color: #fca5a5; min-height: 15px; }
       .auth-divider { text-align: center; font-size: 10px; letter-spacing: 0.14em; color: #71717a; text-transform: uppercase; }
       .auth-note { font-size: 11px; color: #a1a1aa; line-height: 1.4; }
+
+      .av-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+      .av-pane { display: flex; flex-direction: column; gap: 10px; }
+      .av-sliders { display: flex; flex-direction: column; gap: 7px; }
+      .av-slider-row { display: flex; flex-direction: column; gap: 3px; }
+      .av-slider-head {
+        display: flex; justify-content: space-between; align-items: center;
+        font-size: 11px; color: #d4d4d8;
+      }
+      .av-slider-val { font-size: 10px; color: #a1a1aa; font-variant-numeric: tabular-nums; }
+      .av-range {
+        width: 100%; accent-color: #ffffff; cursor: pointer; height: 4px;
+      }
     </style>
   </head>
   <body>
@@ -777,9 +790,9 @@
   
     <aside id="avatar-card" aria-label="Character Builder">
       <div class="av-head">
-        <span class="av-title">Character Builder</span>
+        <span class="av-title">Character Studio</span>
         <div class="av-row-inline">
-          <button class="style-btn active" id="avatar-visible-toggle" type="button">Visible in Garage</button>
+          <button class="style-btn active" id="avatar-visible-toggle" type="button">Visible</button>
           <button class="av-close" id="avatar-close" type="button" aria-label="Close">×</button>
         </div>
       </div>
@@ -789,55 +802,69 @@
       </div>
 
       <div class="av-row">
-        <span class="av-label">Driver Name</span>
+        <span class="av-label">Base Model & Driver Tag</span>
+        <div class="av-grid-2" id="av-genders"></div>
         <input class="av-input" id="avatar-name-input" type="text" maxlength="20" placeholder="Driver" autocomplete="off" />
       </div>
 
-      <div class="av-row">
-        <span class="av-label">Foundation Build</span>
-        <div class="av-grid-3" id="av-builds"></div>
+      <div class="av-grid-3">
+        <button class="style-btn active" type="button" data-av-sec="face">Face</button>
+        <button class="style-btn" type="button" data-av-sec="body">Body</button>
+        <button class="style-btn" type="button" data-av-sec="style">Style</button>
       </div>
 
-      <div class="av-row">
-        <span class="av-label">Skin Tone</span>
-        <div class="av-swatches" id="av-skins"></div>
+      <div class="av-pane" data-av-pane="face">
+        <div class="av-row">
+          <span class="av-label">Feature Preset</span>
+          <div class="av-grid-2" id="av-presets"></div>
+        </div>
+        <div class="av-row">
+          <span class="av-label">Skin Tone (Melanin)</span>
+          <div class="av-swatches" id="av-skins"></div>
+        </div>
+        <div class="av-row">
+          <span class="av-label">Face Structure</span>
+          <div class="av-sliders" id="av-face-sliders"></div>
+        </div>
       </div>
 
-      <div class="av-row">
-        <span class="av-label">Hair / Headgear</span>
-        <div class="av-grid-3" id="av-headgears"></div>
+      <div class="av-pane" data-av-pane="body" style="display:none;">
+        <div class="av-row">
+          <span class="av-label">Body Structure</span>
+          <div class="av-sliders" id="av-body-sliders"></div>
+        </div>
+        <div class="av-row">
+          <span class="av-label">Showroom Pose</span>
+          <div class="av-grid-4" id="av-poses"></div>
+        </div>
       </div>
 
-      <div class="av-row">
-        <span class="av-label">Top Style & Color</span>
-        <div class="av-grid-4" id="av-tops"></div>
-        <div class="av-swatches" id="av-top-colors"></div>
-      </div>
-
-      <div class="av-row">
-        <span class="av-label">Accent / Trim Color</span>
-        <div class="av-swatches" id="av-accent-colors"></div>
-      </div>
-
-      <div class="av-row">
-        <span class="av-label">Bottoms & Color</span>
-        <div class="av-grid-3" id="av-bottoms"></div>
-        <div class="av-swatches" id="av-bottom-colors"></div>
-      </div>
-
-      <div class="av-row">
-        <span class="av-label">Sneakers</span>
-        <div class="av-swatches" id="av-shoe-colors"></div>
-      </div>
-
-      <div class="av-row">
-        <span class="av-label">Eyewear</span>
-        <div class="av-grid-3" id="av-eyewear"></div>
-      </div>
-
-      <div class="av-row">
-        <span class="av-label">Showroom Pose</span>
-        <div class="av-grid-4" id="av-poses"></div>
+      <div class="av-pane" data-av-pane="style" style="display:none;">
+        <div class="av-row">
+          <span class="av-label">Hair & Headgear</span>
+          <div class="av-grid-3" id="av-headgears"></div>
+        </div>
+        <div class="av-row">
+          <span class="av-label">Hair Color</span>
+          <div class="av-swatches" id="av-hair-colors"></div>
+        </div>
+        <div class="av-row">
+          <span class="av-label">Top / Jacket Color</span>
+          <div class="av-swatches" id="av-top-colors"></div>
+        </div>
+        <div class="av-row">
+          <span class="av-label">Pants Color</span>
+          <div class="av-swatches" id="av-bottom-colors"></div>
+        </div>
+        <div class="av-row">
+          <span class="av-label">Sneakers</span>
+          <div class="av-swatches" id="av-shoe-colors"></div>
+        </div>
+        <div class="av-row">
+          <span class="av-label">Eyewear & Accent</span>
+          <div class="av-grid-3" id="av-eyewear"></div>
+          <div class="av-swatches" id="av-accent-colors"></div>
+        </div>
       </div>
 
       <div class="av-actions">
