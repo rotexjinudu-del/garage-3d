@@ -25,6 +25,7 @@ export const DEFAULT_STATE = {
   plateText: 'MAHD-01',
   plateState: 'LAGOS',
   plateStyle: 'private',
+  frontPlate: true,
   updatedAt: Date.now()
 };
 

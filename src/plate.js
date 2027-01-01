@@ -257,6 +257,7 @@ export class LicensePlateSystem {
 
     this.frontGroup = null;
     this.rearGroup = null;
+    this.showFront = true;
     this.lastKey = '';
 
     this.updatePlate({ text: 'MAHD-01', state: 'LAGOS', style: 'private' });
@@ -572,6 +573,13 @@ export class LicensePlateSystem {
 
     drawNigerianPlate(this.canvas, { text: cleanText, state: cleanState, style: cleanStyle });
     this.texture.needsUpdate = true;
+  }
+
+  setFrontVisible(visible) {
+    this.showFront = Boolean(visible);
+    if (this.frontGroup) {
+      this.frontGroup.visible = this.showFront;
+    }
   }
 
   setLightsLevel(level) {

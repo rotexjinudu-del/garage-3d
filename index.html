@@ -278,6 +278,9 @@
       .plate-styles {
         display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
       }
+      .plate-placement {
+        display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+      }
       .style-btn {
         padding: 6px 4px; border-radius: 8px;
         border: 1px solid rgba(255,255,255,0.14);
@@ -428,7 +431,7 @@
         .cam-btn { padding: 5px 10px; border-radius: 999px; }
         .interior-bar { top: 146px; }
         .int-tag { display: none; }
-        .paint-card, .plate-card { left: 12px; top: 148px; }
+        .paint-card, .plate-card { left: 12px; top: 148px; max-height: calc(100dvh - 164px); overflow-y: auto; }
         .qr-card { right: 12px; top: 148px; }
         .hud-bottom { padding: 20px 20px 76px; }
         .garage-signature { bottom: 12px; gap: 4px; }
@@ -639,6 +642,13 @@
       <div class="plate-field">
         <span class="plate-label">Style</span>
         <div class="plate-styles" id="plate-styles"></div>
+      </div>
+      <div class="plate-field">
+        <span class="plate-label">Placement</span>
+        <div class="plate-placement" id="plate-placement">
+          <button class="style-btn active" type="button" data-front="true">Front + Rear</button>
+          <button class="style-btn" type="button" data-front="false">Rear Only</button>
+        </div>
       </div>
       <div class="plate-actions">
         <button class="plate-act-btn" id="plate-random" type="button">Random NG</button>

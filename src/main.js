@@ -196,6 +196,7 @@ const platePreviewCanvas = document.getElementById('plate-preview');
 const plateStateSelect = document.getElementById('plate-state');
 const plateInput = document.getElementById('plate-input');
 const plateStylesEl = document.getElementById('plate-styles');
+const platePlacementEl = document.getElementById('plate-placement');
 const plateSloganEl = document.getElementById('plate-slogan-label');
 const plateRandomBtn = document.getElementById('plate-random');
 const plateViewRearBtn = document.getElementById('plate-view-rear');
@@ -264,6 +265,12 @@ PLATE_STYLES.forEach((st) => {
   plateStylesEl.appendChild(btn);
 });
 
+platePlacementEl.querySelectorAll('.style-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    patchRoom({ frontPlate: btn.dataset.front === 'true' });
+  });
+});
+
 function renderPlateUI() {
   const stInfo = getStateInfo(state.plateState);
   const cleanText = sanitizePlateText(state.plateText);
@@ -280,6 +287,12 @@ function renderPlateUI() {
   const payload = { text: cleanText || 'MAHD-01', state: stInfo.name, style: styleId };
   drawNigerianPlate(platePreviewCanvas, payload);
   plateSystem.updatePlate(payload);
+
+  const showFront = state.frontPlate !== false;
+  platePlacementEl.querySelectorAll('.style-btn').forEach((btn) => {
+    btn.classList.toggle('active', (btn.dataset.front === 'true') === showFront);
+  });
+  plateSystem.setFrontVisible(showFront);
 }
 
 plateStateSelect.addEventListener('change', () => {
