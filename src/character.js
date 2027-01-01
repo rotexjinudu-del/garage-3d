@@ -22,7 +22,7 @@ export const DEFAULT_AVATAR = {
   waist: 1.0,
   hips: 1.0,
   muscle: 1.0,
-  // Hair, outfit & stance (all 'original' = exact downloaded look)
+  // Hair, outfit & stance
   headgear: 'original',
   hairColor: 'original',
   topColor: 'original',
@@ -48,7 +48,7 @@ export const FEATURE_PRESETS = {
   },
   afro: {
     label: 'Afro-Centric',
-    skin: '#4a2e22',
+    skin: '#6e4633',
     noseWidth: 0.65,
     noseBridge: -0.45,
     lipFullness: 0.72,
@@ -60,7 +60,7 @@ export const FEATURE_PRESETS = {
   },
   sculpted: {
     label: 'Sculpted',
-    skin: '#362119',
+    skin: '#573628',
     noseWidth: 0.52,
     noseBridge: -0.32,
     lipFullness: 0.60,
@@ -72,7 +72,7 @@ export const FEATURE_PRESETS = {
   },
   balanced: {
     label: 'Warm Brown',
-    skin: '#7d523c',
+    skin: '#936247',
     noseWidth: 0.25,
     noseBridge: -0.12,
     lipFullness: 0.30,
@@ -89,15 +89,16 @@ export const AVATAR_OPTIONS = {
     { id: 'male', label: 'Male' },
     { id: 'female', label: 'Female' }
   ],
+  // Calibrated sRGB albedos for Three.js ACESFilmic studio lighting (rich depth, never crushed black)
   skins: [
     { id: 'original', label: 'Original Scan' },
-    { id: '#2a1a14', label: 'Deep Ebony' },
-    { id: '#3b241b', label: 'Espresso' },
-    { id: '#4e3124', label: 'Rich Brown' },
-    { id: '#684331', label: 'Chestnut' },
-    { id: '#875a42', label: 'Caramel' },
-    { id: '#ad7d5e', label: 'Warm Tan' },
-    { id: '#cba080', label: 'Light Olive' }
+    { id: '#4d3024', label: 'Deep Ebony' },
+    { id: '#633e2d', label: 'Espresso' },
+    { id: '#7a4f39', label: 'Rich Brown' },
+    { id: '#936247', label: 'Chestnut' },
+    { id: '#b07b5b', label: 'Caramel' },
+    { id: '#c99878', label: 'Warm Tan' },
+    { id: '#d9b193', label: 'Light Olive' }
   ],
   headgears: [
     { id: 'original', label: 'Original' },
@@ -136,7 +137,7 @@ function smoothstep(edge0, edge1, x) {
 }
 
 function hexToRgb(hex) {
-  const clean = (hex || '#4e3124').replace('#', '');
+  const clean = (hex || '#7a4f39').replace('#', '');
   const n = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
@@ -442,10 +443,13 @@ export class ShowroomCharacter {
       }
     }
 
-    // Read facial landmarks WITHOUT modifying the original GLB vertex buffer yet
+    // Record bind-pose foot height so posed/scaled knees keep shoes planted at y = 0
+    const restFootMinY = this.measureFootBoneMinY(bones);
+
+    // Measure facial landmarks cleanly without touching GLB buffers yet
     const faceLandmarks = this.measureFaceLandmarks(headMesh, eyesMesh, teethMesh);
 
-    // Mount an attachment anchor on Head bone centered at the true skull center (derived from eyes)
+    // Mount an attachment anchor on Head bone centered at the true skull center
     let headMount = null;
     const headBone = bones['head'];
     if (headBone && faceLandmarks) {
@@ -466,6 +470,7 @@ export class ShowroomCharacter {
       bones,
       restQuats,
       restScales,
+      restFootMinY,
       headMesh,
       faceLandmarks,
       faceData: null,
@@ -479,7 +484,6 @@ export class ShowroomCharacter {
       baseScale
     };
 
-    // Only mutate original textures/geometry if config differs from original defaults
     this.applyPose();
     this.applyBodyMorphs();
     if (this.config.skin && this.config.skin !== 'original') {
@@ -491,6 +495,31 @@ export class ShowroomCharacter {
 
     if (this.lastPlacement) {
       this.positionForCar(this.lastPlacement.carBox, this.lastPlacement.forwardDir, this.lastPlacement.rightDir);
+    }
+  }
+
+  measureFootBoneMinY(bones) {
+    this.modelPivot.updateMatrixWorld(true);
+    const invPivot = this.modelPivot.matrixWorld.clone().invert();
+    let minY = Infinity;
+    const v = new THREE.Vector3();
+    ['leftfoot', 'rightfoot', 'lefttoebase', 'righttoebase'].forEach((k) => {
+      const b = bones[k];
+      if (!b) return;
+      b.getWorldPosition(v).applyMatrix4(invPivot);
+      if (v.y < minY) minY = v.y;
+    });
+    return Number.isFinite(minY) ? minY : 0;
+  }
+
+  regroundFeet() {
+    if (!this.rig) return;
+    const { root, bones, restFootMinY } = this.rig;
+    root.position.y = 0;
+    const curMinY = this.measureFootBoneMinY(bones);
+    const delta = curMinY - restFootMinY;
+    if (Math.abs(delta) < 0.35) {
+      root.position.y = -delta;
     }
   }
 
@@ -506,7 +535,7 @@ export class ShowroomCharacter {
       const m = invPivot.clone().multiply(mesh.matrixWorld);
       const v = new THREE.Vector3();
       for (let i = 0; i < pos.count; i++) {
-        v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(m);
+        v.fromBufferAttribute(pos, i).applyMatrix4(m);
         b.expandByPoint(v);
       }
       return b;
@@ -528,7 +557,6 @@ export class ShowroomCharacter {
     const mouthZ = teethBox ? teethBox.max.z : eyeZ - 0.005;
     const mouthW = teethBox ? clamp(teethBox.max.x - teethBox.min.x, 0.040, 0.068) : ipd * 0.85;
 
-    // True skull center sits right behind the eyes (unaffected by long neck geometry)
     const skullCenterLocal = new THREE.Vector3(cx, eyeY + 0.015, eyeZ - 0.088);
 
     return {
@@ -555,7 +583,6 @@ export class ShowroomCharacter {
     const oldPos = geom.attributes.position;
     if (!oldPos) return null;
 
-    // Save clean rest quaternions/scales so bind-space conversion is exact
     this.modelPivot.updateMatrixWorld(true);
     const invPivot = this.modelPivot.matrixWorld.clone().invert();
     const headToCanon = invPivot.clone().multiply(headMesh.matrixWorld);
@@ -566,30 +593,53 @@ export class ShowroomCharacter {
     const baseCanon = new Float32Array(count * 3);
     const v = new THREE.Vector3();
 
+    // Properly de-quantize positions (Int16 normalized -> Float32)
     for (let i = 0; i < count; i++) {
-      const lx = oldPos.getX(i);
-      const ly = oldPos.getY(i);
-      const lz = oldPos.getZ(i);
-      baseLocal[i * 3] = lx;
-      baseLocal[i * 3 + 1] = ly;
-      baseLocal[i * 3 + 2] = lz;
-      v.set(lx, ly, lz).applyMatrix4(headToCanon);
+      v.fromBufferAttribute(oldPos, i);
+      baseLocal[i * 3] = v.x;
+      baseLocal[i * 3 + 1] = v.y;
+      baseLocal[i * 3 + 2] = v.z;
+      v.applyMatrix4(headToCanon);
       baseCanon[i * 3] = v.x;
       baseCanon[i * 3 + 1] = v.y;
       baseCanon[i * 3 + 2] = v.z;
     }
 
     const livePos = new Float32Array(baseLocal);
-    const floatAttr = new THREE.BufferAttribute(livePos, 3);
-    geom.setAttribute('position', floatAttr);
+    const floatPosAttr = new THREE.BufferAttribute(livePos, 3);
+    geom.setAttribute('position', floatPosAttr);
+
+    // CRITICAL: De-quantize Int8/Int16 normals into Float32BufferAttribute so computeVertexNormals() never zeroes them!
+    const oldNorm = geom.attributes.normal;
+    const baseNormal = new Float32Array(count * 3);
+    if (oldNorm) {
+      for (let i = 0; i < count; i++) {
+        v.fromBufferAttribute(oldNorm, i);
+        if (v.lengthSq() > 1e-8) v.normalize();
+        else v.set(0, 0, 1);
+        baseNormal[i * 3] = v.x;
+        baseNormal[i * 3 + 1] = v.y;
+        baseNormal[i * 3 + 2] = v.z;
+      }
+    }
+    const liveNorm = new Float32Array(baseNormal);
+    const floatNormAttr = new THREE.BufferAttribute(liveNorm, 3);
+    geom.setAttribute('normal', floatNormAttr);
+
+    // Remove quantized tangent attribute if present so Three.js uses live screen-space tangent frames
+    if (geom.attributes.tangent) {
+      geom.deleteAttribute('tangent');
+    }
 
     const deltaMat3 = new THREE.Matrix3().setFromMatrix4(canonToHead);
 
     this.rig.faceData = {
       geom,
-      posAttr: floatAttr,
+      posAttr: floatPosAttr,
+      normAttr: floatNormAttr,
       count,
       baseLocal,
+      baseNormal,
       baseCanon,
       deltaMat3,
       ...lm
@@ -610,12 +660,13 @@ export class ShowroomCharacter {
     const hasAny =
       Math.abs(noseW) + Math.abs(noseB) + Math.abs(lips) + Math.abs(cheeks) + Math.abs(jaw) + Math.abs(faceW) > 0.001;
 
-    // Never touch the original GLB vertex buffer if all face sliders are at 0
+    // At 0, restore exact original vertices AND exact original Float32 normals (never touch quantized buffers)
     if (!hasAny) {
       if (this.rig.faceData) {
         this.rig.faceData.posAttr.array.set(this.rig.faceData.baseLocal);
         this.rig.faceData.posAttr.needsUpdate = true;
-        this.rig.faceData.geom.computeVertexNormals();
+        this.rig.faceData.normAttr.array.set(this.rig.faceData.baseNormal);
+        this.rig.faceData.normAttr.needsUpdate = true;
       }
       return;
     }
@@ -624,7 +675,7 @@ export class ShowroomCharacter {
     if (!fd) return;
 
     const {
-      geom, posAttr, count, baseLocal, baseCanon, deltaMat3,
+      geom, posAttr, normAttr, count, baseLocal, baseNormal, baseCanon, deltaMat3,
       cx, eyeY, eyeZ, ipd, mouthY, mouthZ, mouthW
     } = fd;
 
@@ -751,7 +802,23 @@ export class ShowroomCharacter {
     }
 
     posAttr.needsUpdate = true;
+
+    // Safe Float32 normal recompute with automatic fallback for any degenerate vertex
     geom.computeVertexNormals();
+    const nArr = normAttr.array;
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      const nx = nArr[i3];
+      const ny = nArr[i3 + 1];
+      const nz = nArr[i3 + 2];
+      const lenSq = nx * nx + ny * ny + nz * nz;
+      if (!Number.isFinite(lenSq) || lenSq < 0.01) {
+        nArr[i3] = baseNormal[i3];
+        nArr[i3 + 1] = baseNormal[i3 + 1];
+        nArr[i3 + 2] = baseNormal[i3 + 2];
+      }
+    }
+    normAttr.needsUpdate = true;
   }
 
   ensureSkinCaches() {
@@ -853,13 +920,13 @@ export class ShowroomCharacter {
     const caches = this.ensureSkinCaches();
     const [tr, tg, tb] = hexToRgb(skin);
     const targetLuma = 0.299 * tr + 0.587 * tg + 0.114 * tb;
-    const darkFactor = clamp((160 - targetLuma) / 130, 0, 1);
-    const shadePow = 1.0 + darkFactor * 0.22;
-    const chromaKeep = 0.32 - darkFactor * 0.18;
+    const darkFactor = clamp((165 - targetLuma) / 115, 0, 1);
+    const shadePow = 1.0 + darkFactor * 0.12;
+    const chromaKeep = 0.28 - darkFactor * 0.14;
 
     caches.forEach((entry) => {
-      // Preserve natural matte skin roughness so it never looks glossy or plastic
-      const naturalRough = Math.max(entry.origRoughness || 0.7, 0.72);
+      // Natural skin roughness (subtle studio sheen without glossy plastic look)
+      const naturalRough = clamp((entry.origRoughness || 0.65), 0.54, 0.72);
       if (entry.ctx && entry.srcData && entry.customTex) {
         const w = entry.canvas.width;
         const h = entry.canvas.height;
@@ -887,15 +954,15 @@ export class ShowroomCharacter {
             continue;
           }
 
-          const rel = clamp(l * invAvg, 0.12, 1.42);
+          const rel = clamp(l * invAvg, 0.18, 1.38);
           const s = Math.pow(rel, shadePow);
           const cr = r - l;
           const cg = g - l;
           const cb = b - l;
 
           dst[i] = clamp(Math.round(tr * s + cr * chromaKeep), 0, 255);
-          dst[i + 1] = clamp(Math.round(tg * s + cg * chromaKeep * 0.75), 0, 255);
-          dst[i + 2] = clamp(Math.round(tb * s + cb * chromaKeep * 0.65), 0, 255);
+          dst[i + 1] = clamp(Math.round(tg * s + cg * chromaKeep * 0.78), 0, 255);
+          dst[i + 2] = clamp(Math.round(tb * s + cb * chromaKeep * 0.68), 0, 255);
           dst[i + 3] = a;
         }
 
@@ -931,6 +998,20 @@ export class ShowroomCharacter {
     applyList(this.rig.hairMeshes, this.config.hairColor);
   }
 
+  rotateBoneCanon(bone, axisCanon, angleRad) {
+    if (!bone || !bone.parent || Math.abs(angleRad) < 1e-5) return;
+    this.modelPivot.updateMatrixWorld(true);
+
+    const pivotQ = this.modelPivot.getWorldQuaternion(new THREE.Quaternion());
+    const axisWorld = axisCanon.clone().normalize().applyQuaternion(pivotQ);
+    const qDeltaWorld = new THREE.Quaternion().setFromAxisAngle(axisWorld, angleRad);
+
+    const parentWorldQ = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+    const boneWorldQ = bone.getWorldQuaternion(new THREE.Quaternion());
+    bone.quaternion.copy(parentWorldQ.invert().multiply(qDeltaWorld.multiply(boneWorldQ)));
+    bone.updateMatrixWorld(true);
+  }
+
   alignBoneToward(bone, childBone, targetDirCanon, bendWeight = 1.0) {
     if (!bone || !childBone || !bone.parent) return;
     this.modelPivot.updateMatrixWorld(true);
@@ -958,6 +1039,45 @@ export class ShowroomCharacter {
     bone.updateMatrixWorld(true);
   }
 
+  curlRelaxedFingers(bones, strength = 1.0) {
+    const hips = bones['hips'];
+    if (!hips) return;
+    this.modelPivot.updateMatrixWorld(true);
+    const invPivot = this.modelPivot.matrixWorld.clone().invert();
+    const hipsPos = hips.getWorldPosition(new THREE.Vector3()).applyMatrix4(invPivot);
+
+    ['left', 'right'].forEach((side) => {
+      const hand = bones[`${side}hand`];
+      if (!hand) return;
+      const handPos = hand.getWorldPosition(new THREE.Vector3()).applyMatrix4(invPivot);
+      const toBody = hipsPos.clone().sub(handPos).normalize();
+      const palmDir = new THREE.Vector3(0, -1, 0).multiplyScalar(0.62).addScaledVector(toBody, 0.38).normalize();
+
+      const fingers = [
+        { name: 'index', w: [0.16, 0.24, 0.20] },
+        { name: 'middle', w: [0.20, 0.28, 0.24] },
+        { name: 'ring', w: [0.24, 0.32, 0.26] },
+        { name: 'pinky', w: [0.28, 0.35, 0.28] }
+      ];
+
+      fingers.forEach(({ name, w }) => {
+        for (let seg = 1; seg <= 3; seg++) {
+          const b = bones[`${side}hand${name}${seg}`];
+          const next = bones[`${side}hand${name}${seg + 1}`];
+          if (b && next) {
+            this.alignBoneToward(b, next, palmDir, clamp(w[seg - 1] * strength, 0, 0.55));
+          }
+        }
+      });
+
+      const t1 = bones[`${side}handthumb1`];
+      const t2 = bones[`${side}handthumb2`];
+      const t3 = bones[`${side}handthumb3`];
+      if (t1 && t2) this.alignBoneToward(t1, t2, palmDir, 0.10 * strength);
+      if (t2 && t3) this.alignBoneToward(t2, t3, palmDir, 0.14 * strength);
+    });
+  }
+
   applyPose() {
     if (!this.rig) return;
     const { bones, restQuats } = this.rig;
@@ -966,6 +1086,18 @@ export class ShowroomCharacter {
     this.modelPivot.updateMatrixWorld(true);
 
     const pose = this.config.pose || 'relaxed';
+    const X = new THREE.Vector3(1, 0, 0);
+    const Y = new THREE.Vector3(0, 1, 0);
+    const Z = new THREE.Vector3(0, 0, 1);
+
+    const hips = bones['hips'];
+    const spine = bones['spine'];
+    const spine1 = bones['spine1'];
+    const spine2 = bones['spine2'];
+    const neck = bones['neck'];
+    const head = bones['head'];
+    const lSh = bones['leftshoulder'];
+    const rSh = bones['rightshoulder'];
     const lArm = bones['leftarm'];
     const lFore = bones['leftforearm'];
     const lHand = bones['lefthand'];
@@ -974,41 +1106,117 @@ export class ShowroomCharacter {
     const rHand = bones['righthand'];
     const lUpLeg = bones['leftupleg'];
     const lLeg = bones['leftleg'];
+    const lFoot = bones['leftfoot'];
     const rUpLeg = bones['rightupleg'];
     const rLeg = bones['rightleg'];
+    const rFoot = bones['rightfoot'];
+
+    // 1. Curl fingers naturally in bind pose first (kills stiff paddle-hand look)
+    this.curlRelaxedFingers(bones, pose === 'crossed' ? 1.25 : 1.0);
 
     if (pose === 'crossed') {
-      this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.18, -0.82, 0.54));
-      this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.18, -0.82, 0.54));
-      this.alignBoneToward(lFore, lHand, new THREE.Vector3(-0.92, 0.14, 0.36));
-      this.alignBoneToward(rFore, rHand, new THREE.Vector3(0.92, 0.22, 0.32));
-      this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.06, -0.996, 0.02));
-      this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.06, -0.996, -0.02));
+      // Confident showroom stance: weight on left leg, slight lean back, arms folded cleanly
+      this.rotateBoneCanon(hips, Y, 0.16);
+      this.rotateBoneCanon(hips, Z, -0.035);
+      this.rotateBoneCanon(spine, Z, 0.025);
+      this.rotateBoneCanon(spine1, X, -0.035);
+      this.rotateBoneCanon(spine2, Z, 0.02);
+      this.rotateBoneCanon(spine2, Y, -0.06);
+      this.rotateBoneCanon(head, Y, -0.11);
+      this.rotateBoneCanon(head, Z, 0.02);
+      this.rotateBoneCanon(head, X, -0.02);
+
+      // Left leg grounded, right leg relaxed slightly forward-out
+      this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.03, -0.998, -0.02));
+      this.alignBoneToward(lLeg, lFoot, new THREE.Vector3(0.02, -0.999, -0.02));
+      this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.11, -0.976, 0.16));
+      this.alignBoneToward(rLeg, rFoot, new THREE.Vector3(-0.07, -0.992, -0.08));
+      this.rotateBoneCanon(rFoot, Y, -0.22);
+      this.rotateBoneCanon(lFoot, Y, 0.10);
+
+      // Shoulders relaxed forward, arms crossed naturally over chest
+      this.rotateBoneCanon(lSh, Z, -0.04);
+      this.rotateBoneCanon(rSh, Z, 0.04);
+      this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.22, -0.82, 0.52));
+      this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.22, -0.82, 0.52));
+      this.alignBoneToward(lFore, lHand, new THREE.Vector3(-0.92, 0.12, 0.32));
+      this.alignBoneToward(rFore, rHand, new THREE.Vector3(0.92, 0.22, 0.26));
     } else if (pose === 'casual') {
-      this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.58, -0.78, 0.14));
-      this.alignBoneToward(lFore, lHand, new THREE.Vector3(-0.78, -0.58, 0.22));
-      this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.18, -0.98, 0.08));
-      this.alignBoneToward(rFore, rHand, new THREE.Vector3(-0.05, -0.95, 0.28));
-      this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.09, -0.992, 0.05));
-      this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.04, -0.998, -0.02));
+      // Contrapposto hip stance: weight on right leg, left hand resting on belt/hip
+      this.rotateBoneCanon(hips, Y, -0.18);
+      this.rotateBoneCanon(hips, Z, 0.055);
+      this.rotateBoneCanon(spine, Z, -0.035);
+      this.rotateBoneCanon(spine2, Z, -0.03);
+      this.rotateBoneCanon(spine2, Y, 0.08);
+      this.rotateBoneCanon(head, Y, 0.12);
+      this.rotateBoneCanon(head, Z, -0.03);
+
+      this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.03, -0.998, -0.02));
+      this.alignBoneToward(rLeg, rFoot, new THREE.Vector3(-0.02, -0.999, -0.02));
+      this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.14, -0.968, 0.18));
+      this.alignBoneToward(lLeg, lFoot, new THREE.Vector3(0.08, -0.992, -0.09));
+      this.rotateBoneCanon(lFoot, Y, 0.24);
+      this.rotateBoneCanon(rFoot, Y, -0.12);
+
+      this.rotateBoneCanon(lSh, Z, -0.05);
+      this.rotateBoneCanon(rSh, Z, 0.07);
+      this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.56, -0.78, -0.10));
+      this.alignBoneToward(lFore, lHand, new THREE.Vector3(-0.74, -0.60, 0.28));
+      this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.10, -0.992, -0.03));
+      this.alignBoneToward(rFore, rHand, new THREE.Vector3(0.04, -0.96, 0.24));
     } else if (pose === 'ready') {
-      this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.28, -0.92, 0.26));
-      this.alignBoneToward(lFore, lHand, new THREE.Vector3(-0.12, -0.68, 0.72));
-      this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.28, -0.92, 0.22));
-      this.alignBoneToward(rFore, rHand, new THREE.Vector3(0.14, -0.72, 0.68));
-      this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.10, -0.985, 0.12));
-      this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.10, -0.985, -0.08));
+      // Grounded athletic track stance
+      this.rotateBoneCanon(hips, Y, -0.22);
+      this.rotateBoneCanon(spine1, X, 0.06);
+      this.rotateBoneCanon(spine2, Y, 0.10);
+      this.rotateBoneCanon(head, Y, 0.14);
+      this.rotateBoneCanon(head, X, -0.03);
+
+      this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.14, -0.955, 0.22));
+      this.alignBoneToward(lLeg, lFoot, new THREE.Vector3(0.10, -0.985, -0.10));
+      this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.12, -0.965, -0.16));
+      this.alignBoneToward(rLeg, rFoot, new THREE.Vector3(-0.08, -0.985, -0.12));
+      this.rotateBoneCanon(lFoot, Y, 0.20);
+      this.rotateBoneCanon(rFoot, Y, -0.18);
+
+      this.rotateBoneCanon(lSh, Z, -0.04);
+      this.rotateBoneCanon(rSh, Z, 0.04);
+      this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.20, -0.94, 0.22));
+      this.alignBoneToward(lFore, lHand, new THREE.Vector3(-0.14, -0.78, 0.60));
+      this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.20, -0.94, 0.18));
+      this.alignBoneToward(rFore, rHand, new THREE.Vector3(0.14, -0.80, 0.58));
     } else {
-      this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.16, -0.982, 0.08));
-      this.alignBoneToward(lFore, lHand, new THREE.Vector3(0.04, -0.96, 0.26));
-      this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.16, -0.982, 0.08));
-      this.alignBoneToward(rFore, rHand, new THREE.Vector3(-0.04, -0.96, 0.26));
-      this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.05, -0.998, 0.02));
-      this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.05, -0.998, -0.01));
+      // Natural relaxed contrapposto showroom stance (asymmetric weight shift, soft knee, relaxed arms)
+      this.rotateBoneCanon(hips, Y, -0.14);
+      this.rotateBoneCanon(hips, Z, 0.035);
+      this.rotateBoneCanon(spine, Z, -0.022);
+      this.rotateBoneCanon(spine1, X, -0.015);
+      this.rotateBoneCanon(spine2, Z, -0.018);
+      this.rotateBoneCanon(spine2, Y, 0.06);
+      this.rotateBoneCanon(neck, Y, 0.04);
+      this.rotateBoneCanon(head, Y, 0.07);
+      this.rotateBoneCanon(head, Z, -0.02);
+
+      // Weight on right leg, left leg relaxed slightly forward-out with soft knee bend
+      this.alignBoneToward(rUpLeg, rLeg, new THREE.Vector3(-0.035, -0.998, -0.02));
+      this.alignBoneToward(rLeg, rFoot, new THREE.Vector3(-0.02, -0.999, -0.02));
+      this.alignBoneToward(lUpLeg, lLeg, new THREE.Vector3(0.105, -0.980, 0.14));
+      this.alignBoneToward(lLeg, lFoot, new THREE.Vector3(0.065, -0.994, -0.07));
+      this.rotateBoneCanon(lFoot, Y, 0.20);
+      this.rotateBoneCanon(rFoot, Y, -0.10);
+
+      // Relaxed shoulder drop + natural close-hanging arms with soft elbow bend
+      this.rotateBoneCanon(lSh, Z, -0.06);
+      this.rotateBoneCanon(rSh, Z, 0.06);
+      this.alignBoneToward(rArm, rFore, new THREE.Vector3(-0.10, -0.992, -0.03));
+      this.alignBoneToward(rFore, rHand, new THREE.Vector3(0.04, -0.962, 0.22));
+      this.alignBoneToward(lArm, lFore, new THREE.Vector3(0.12, -0.986, 0.05));
+      this.alignBoneToward(lFore, lHand, new THREE.Vector3(-0.09, -0.928, 0.32));
     }
 
-    this.rig.posedHeadQuat = bones['head'] ? bones['head'].quaternion.clone() : null;
-    this.rig.posedSpineQuat = bones['spine2'] ? bones['spine2'].quaternion.clone() : null;
+    this.rig.posedHeadQuat = head ? head.quaternion.clone() : null;
+    this.rig.posedSpineQuat = spine2 ? spine2.quaternion.clone() : null;
+    this.regroundFeet();
   }
 
   applyBodyMorphs() {
@@ -1029,32 +1237,35 @@ export class ShowroomCharacter {
     const isDefaultBody =
       Math.abs(height - 1) + Math.abs(shoulders - 1) + Math.abs(chest - 1) +
       Math.abs(waist - 1) + Math.abs(hips - 1) + Math.abs(muscle - 1) < 0.001;
-    if (isDefaultBody) return;
 
-    const mulScale = (key, sx, sy, sz) => {
-      const b = bones[key];
-      if (!b) return;
-      const r = restScales.get(b) || new THREE.Vector3(1, 1, 1);
-      b.scale.set(r.x * sx, r.y * sy, r.z * sz);
-    };
+    if (!isDefaultBody) {
+      const mulScale = (key, sx, sy, sz) => {
+        const b = bones[key];
+        if (!b) return;
+        const r = restScales.get(b) || new THREE.Vector3(1, 1, 1);
+        b.scale.set(r.x * sx, r.y * sy, r.z * sz);
+      };
 
-    mulScale('hips', hips, 1, 1 + (hips - 1) * 0.85);
-    mulScale('spine', waist / hips, 1, (1 + (waist - 1) * 0.85) / (1 + (hips - 1) * 0.85));
-    mulScale('spine2', shoulders / waist, 1, chest / (1 + (waist - 1) * 0.85));
-    mulScale('neck', 1 / shoulders, 1 / Math.sqrt(height), 1 / chest);
+      mulScale('hips', hips, 1, 1 + (hips - 1) * 0.85);
+      mulScale('spine', waist / hips, 1, (1 + (waist - 1) * 0.85) / (1 + (hips - 1) * 0.85));
+      mulScale('spine2', shoulders / waist, 1, chest / (1 + (waist - 1) * 0.85));
+      mulScale('neck', 1 / shoulders, 1 / Math.sqrt(height), 1 / chest);
 
-    const armBulkX = muscle / shoulders;
-    const armBulkZ = muscle / chest;
-    ['leftarm', 'rightarm'].forEach((k) => mulScale(k, armBulkX, 1, armBulkZ));
-    ['lefthand', 'righthand'].forEach((k) => mulScale(k, 1 / muscle, 1, 1 / muscle));
+      const armBulkX = muscle / shoulders;
+      const armBulkZ = muscle / chest;
+      ['leftarm', 'rightarm'].forEach((k) => mulScale(k, armBulkX, 1, armBulkZ));
+      ['lefthand', 'righthand'].forEach((k) => mulScale(k, 1 / muscle, 1, 1 / muscle));
 
-    const legBulkX = (muscle * (0.5 + 0.5 * hips)) / hips;
-    const legBulkZ = (muscle * (0.5 + 0.5 * hips)) / (1 + (hips - 1) * 0.85);
-    ['leftupleg', 'rightupleg'].forEach((k) => mulScale(k, legBulkX, 1, legBulkZ));
-    ['leftfoot', 'rightfoot'].forEach((k) => {
-      const f = muscle * (0.5 + 0.5 * hips);
-      mulScale(k, 1 / f, 1, 1 / f);
-    });
+      const legBulkX = (muscle * (0.5 + 0.5 * hips)) / hips;
+      const legBulkZ = (muscle * (0.5 + 0.5 * hips)) / (1 + (hips - 1) * 0.85);
+      ['leftupleg', 'rightupleg'].forEach((k) => mulScale(k, legBulkX, 1, legBulkZ));
+      ['leftfoot', 'rightfoot'].forEach((k) => {
+        const f = muscle * (0.5 + 0.5 * hips);
+        mulScale(k, 1 / f, 1, 1 / f);
+      });
+    }
+
+    this.regroundFeet();
   }
 
   rebuildHeadAttachments() {
@@ -1224,16 +1435,17 @@ export class ShowroomCharacter {
 
     const pos = center
       .clone()
-      .addScaledVector(forwardDir, halfLen * 0.46)
-      .addScaledVector(rightDir, -(halfWidth + 0.90));
+      .addScaledVector(forwardDir, halfLen * 0.44)
+      .addScaledVector(rightDir, -(halfWidth + 0.92));
     pos.y = 0;
 
     this.group.position.copy(pos);
 
+    // Subtle 3/4 stance angled with the car toward the hero camera
     const lookTarget = pos
       .clone()
-      .addScaledVector(forwardDir, 1.45)
-      .addScaledVector(rightDir, -0.92);
+      .addScaledVector(forwardDir, 1.35)
+      .addScaledVector(rightDir, -1.05);
     lookTarget.y = 0;
     this.group.lookAt(lookTarget);
   }
@@ -1259,7 +1471,7 @@ export class ShowroomCharacter {
     if (bones['spine2'] && posedSpineQuat) {
       const breathQ = new THREE.Quaternion().setFromAxisAngle(
         new THREE.Vector3(1, 0, 0),
-        Math.sin(this.animTime * 1.7) * 0.014
+        Math.sin(this.animTime * 1.45) * 0.010
       );
       bones['spine2'].quaternion.copy(posedSpineQuat).multiply(breathQ);
     }
@@ -1267,7 +1479,7 @@ export class ShowroomCharacter {
     if (bones['head'] && posedHeadQuat) {
       const lookQ = new THREE.Quaternion().setFromAxisAngle(
         new THREE.Vector3(0, 1, 0),
-        Math.sin(this.animTime * 0.65) * 0.065
+        Math.sin(this.animTime * 0.52) * 0.032
       );
       bones['head'].quaternion.copy(posedHeadQuat).multiply(lookQ);
     }
