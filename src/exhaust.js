@@ -112,7 +112,7 @@ export class ExhaustSmoke {
     }
   }
 
-  attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR, precomputedBox = null) {
+  attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR, precomputedBox = null, exhaustLayout = null) {
     this.emitters.forEach((e) => carGroup.remove(e));
     this.emitters = [];
     this.nextEmitter = 0;
@@ -123,6 +123,31 @@ export class ExhaustSmoke {
     const carBox = precomputedBox || new THREE.Box3().setFromObject(model);
     const carSize = carBox.getSize(new THREE.Vector3());
     const carRearDist = Math.max(carSize.x, carSize.z) * 0.5;
+
+    if (exhaustLayout === 'quad-center') {
+      const centerLat = carBox.getCenter(new THREE.Vector3()).dot(this.rightDir);
+      const rearDist = carRearDist - 0.14;
+      const midY = carBox.min.y + carSize.y * 0.57;
+      const dx = 0.068;
+      const dy = 0.056;
+      const quadOffsets = [
+        [-dx, dy],
+        [dx, dy],
+        [-dx, -dy],
+        [dx, -dy]
+      ];
+      quadOffsets.forEach(([ox, oy]) => {
+        const marker = new THREE.Object3D();
+        marker.position
+          .copy(this.backwardDir)
+          .multiplyScalar(rearDist + 0.04)
+          .addScaledVector(this.rightDir, centerLat + ox);
+        marker.position.y = midY + oy;
+        carGroup.add(marker);
+        this.emitters.push(marker);
+      });
+      return;
+    }
 
     let leftTip = null;
     let rightTip = null;

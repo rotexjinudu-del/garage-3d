@@ -64,6 +64,7 @@ const CARS = [
     length: 4.95,
     engineLabel: '6.0L V12',
     defaultPlateMode: 'none',
+    exhaustLayout: 'quad-center',
     available: true
   }
 ];
@@ -1355,7 +1356,7 @@ function loadCar(carId) {
 
       // Align garage, mount twin exhaust emitters, and mount front & rear 3D Nigerian plates
       garage.group.rotation.y = Math.atan2(forwardDir.x, forwardDir.z);
-      exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR, carBox);
+      exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR, carBox, car.exhaustLayout || null);
       plateSystem.attachToCar(carGroup, model, forwardDir, car.plateHeights || null, car.id, carBox);
       console.info(`[Perf] ${car.name} scene setup: ${Math.round(performance.now() - loadT0)}ms`);
 
