@@ -43,7 +43,6 @@ const CARS = [
     model: '/car.glb',
     length: 4.8,
     engineLabel: 'V8',
-    plateHeights: { front: [0.43, 0.38, 0.48], rear: [0.53, 0.58, 0.47] },
     available: true
   },
   {
@@ -54,7 +53,6 @@ const CARS = [
     model: '/w206.glb',
     length: 4.75,
     engineLabel: '2.0L turbo',
-    plateHeights: { front: [0.35, 0.33, 0.38], rear: [0.62, 0.59, 0.64] },
     available: true
   }
 ];
