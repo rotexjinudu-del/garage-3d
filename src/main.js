@@ -1426,7 +1426,58 @@ function loadCar(carId) {
         obj.getWorldQuaternion(worldQ);
         const localAxis = spinAxisWorld.clone().applyQuaternion(worldQ.clone().invert()).normalize();
         if (obj.matrixWorld.determinant() < 0) localAxis.negate();
-        wheelNodes.push({ obj, localAxis });
+
+        // Snap to the wheel node's own local axle axis so baked camber/toe spins true with zero wobble
+        const ax = Math.abs(localAxis.x);
+        const ay = Math.abs(localAxis.y);
+        const az = Math.abs(localAxis.z);
+        if (ax >= ay && ax >= az && ax > 0.90) {
+          localAxis.set(Math.sign(localAxis.x), 0, 0);
+        } else if (ay >= ax && ay >= az && ay > 0.90) {
+          localAxis.set(0, Math.sign(localAxis.y), 0);
+        } else if (az >= ax && az >= ay && az > 0.90) {
+          localAxis.set(0, 0, Math.sign(localAxis.z));
+        }
+
+        // For non-rigged wheels, auto-center radial pivot eccentricity perpendicular to the axle
+        let isRigged = Boolean(obj.isBone) || /^wheel[\s_]+(front|rear)/i.test(obj.name || '');
+        if (!isRigged) {
+          obj.traverse((child) => {
+            if (child.isSkinnedMesh || child.isBone) isRigged = true;
+          });
+        }
+
+        let spinTarget = obj;
+        if (!isRigged && obj.parent) {
+          const wBox = new THREE.Box3().setFromObject(obj);
+          if (!wBox.isEmpty()) {
+            const geomCenter = wBox.getCenter(new THREE.Vector3());
+            const nodePos = obj.getWorldPosition(new THREE.Vector3());
+            const radialDiff = geomCenter.sub(nodePos);
+            const trueAxisWorld = localAxis.clone().applyQuaternion(worldQ).normalize();
+            radialDiff.addScaledVector(trueAxisWorld, -radialDiff.dot(trueAxisWorld));
+            if (radialDiff.length() > 0.003) {
+              const pivot = new THREE.Group();
+              pivot.name = `${obj.name || 'wheel'}_pivot`;
+              const pivotLocalPos = nodePos.add(radialDiff);
+              obj.parent.worldToLocal(pivotLocalPos);
+              pivot.position.copy(pivotLocalPos);
+              pivot.quaternion.copy(obj.quaternion);
+              pivot.scale.copy(obj.scale);
+              obj.parent.add(pivot);
+              pivot.updateWorldMatrix(true, false);
+              pivot.attach(obj);
+              spinTarget = pivot;
+            }
+          }
+        }
+
+        wheelNodes.push({
+          obj: spinTarget,
+          baseQuat: spinTarget.quaternion.clone(),
+          localAxis,
+          angle: 0
+        });
       });
       console.info(`[Wheels] ${car.name}: ${wheelNodes.length} wheel nodes bound`);
 
@@ -1827,8 +1878,10 @@ function animate() {
   wheelOmega = (virtualSpeedKmh / 3.6) / tireRadius;
   if (wheelOmega > 0.05) {
     const spinStep = Math.min(wheelOmega, 18) * dt;
-    wheelNodes.forEach(({ obj, localAxis }) => {
-      obj.rotateOnAxis(localAxis, spinStep);
+    wheelNodes.forEach((w) => {
+      w.angle = (w.angle + spinStep) % (Math.PI * 2);
+      boneDeltaQ.setFromAxisAngle(w.localAxis, w.angle);
+      w.obj.quaternion.copy(w.baseQuat).multiply(boneDeltaQ);
     });
   }
 
