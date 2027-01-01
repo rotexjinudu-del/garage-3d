@@ -341,7 +341,11 @@ export class LicensePlateSystem {
         }
       }
 
-      if (ignoreMeshRe.test(full)) return;
+      const matTag = (Array.isArray(obj.material)
+        ? obj.material.map((m) => m?.name || '').join(' ')
+        : obj.material?.name || ''
+      ).toLowerCase();
+      if (ignoreMeshRe.test(full) || /(glass|lighta|wheel1a|caliper|interior|seat|badge)/i.test(matTag)) return;
       exteriorMeshes.push(obj);
 
       if (/bumper_f(?:[^a-z]|$)|bumper_front|front_bumper/i.test(full)) {

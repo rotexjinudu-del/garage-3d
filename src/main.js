@@ -54,6 +54,16 @@ const CARS = [
     length: 4.75,
     engineLabel: '2.0L turbo',
     available: true
+  },
+  {
+    id: 'pagani',
+    brand: 'HUAYRA CODALUNGA',
+    name: 'Pagani Huayra Codalunga',
+    specs: '6.0L V12 BiTurbo • Dihedral Doors & Active Aero • Live Key Fob',
+    model: '/pagani.glb',
+    length: 4.95,
+    engineLabel: '6.0L V12',
+    available: true
   }
 ];
 let activeCarId = 'panamera';
@@ -801,6 +811,10 @@ const loaderText = document.getElementById('loader-text');
 let currentCarModel = null;
 let loadToken = 0;
 const carAuxObjects = [];
+const boneDoors = [];
+const boneAeroFlaps = [];
+let aeroProgress = 0;
+const boneDeltaQ = new THREE.Quaternion();
 
 function clearCurrentCar() {
   if (doorMixer) {
@@ -823,6 +837,9 @@ function clearCurrentCar() {
   headSpotLights.length = 0;
   tailPointLights.length = 0;
   wheelNodes.length = 0;
+  boneDoors.length = 0;
+  boneAeroFlaps.length = 0;
+  aeroProgress = 0;
 
   while (carAuxObjects.length > 0) {
     const aux = carAuxObjects.pop();
@@ -910,6 +927,11 @@ function loadCar(carId) {
       const rawWheelObjs = [];
       const doorNodeMap = {};
       const orphanDoorMeshes = [];
+      const rawBoneDoors = [];
+      const rawAeroFlaps = [];
+      const rigWheelFront = [];
+      const rigWheelRear = [];
+      const paganiLightMeshes = [];
 
       function getStyledMat(origMat, category, configure) {
         const key = `${category}:${origMat.uuid}`;
@@ -929,6 +951,28 @@ function loadCar(carId) {
           doorNodeMap[doorMatch[1].toUpperCase()] = obj;
         }
 
+        if (!obj.isMesh && /^animate_door_front(left|right)_\d+$/i.test(objName)) {
+          rawBoneDoors.push({ bone: obj, side: /left/i.test(objName) ? 'L' : 'R' });
+        }
+        if (!obj.isMesh && /^animate_wing_(front|rear)(left|right)_\d+$/i.test(objName)) {
+          rawAeroFlaps.push({ bone: obj, side: /left/i.test(objName) ? 'L' : 'R' });
+        }
+        if (!obj.isMesh && /^animate_steeringwheel/i.test(objName)) {
+          const sp = new THREE.Vector3();
+          obj.getWorldPosition(sp);
+          steerBox.expandByPoint(sp);
+        }
+        if (!obj.isMesh && /^calliper\s+(front|rear)\s+[lr]/i.test(objName)) {
+          const cp = new THREE.Vector3();
+          obj.getWorldPosition(cp);
+          if (/front/i.test(objName)) rigWheelFront.push(cp);
+          else rigWheelRear.push(cp);
+        }
+        if (!obj.isMesh && /^wheel\s+(front|rear)\s+[lr]/i.test(objName)) {
+          rawWheelObjs.push(obj);
+          tireRadius = 0.35;
+        }
+
         if (!obj.isMesh && /^(tire_01a_19x9_40|pan_wheel192|w206_tire18|w206_wheel_18x9)(\.?\d+)?$/i.test(objName)) {
           rawWheelObjs.push(obj);
           if (/^(tire_01a_19x9_40|w206_tire18)/i.test(objName)) {
@@ -946,6 +990,7 @@ function loadCar(carId) {
         }
 
         if (!obj.isMesh) return;
+        if (obj.isSkinnedMesh) obj.frustumCulled = false;
         const pn = (obj.parent?.name || '').toLowerCase();
         const fullName = `${pn} ${n}`;
 
@@ -989,7 +1034,8 @@ function loadCar(carId) {
           const isBodyPaint =
             matName.includes('pan_paint') ||
             matName === 'w206_paint' ||
-            matName.startsWith('w206_paint.');
+            matName.startsWith('w206_paint.') ||
+            matName === 'paint';
 
           const isLightLens =
             matName.includes('w206_glass_head') ||
@@ -1017,7 +1063,12 @@ function loadCar(carId) {
             matName.includes('pan_break') ||
             matName.includes('pan_red') ||
             matName.includes('w206_shader_brake') ||
+            matName === 'glassred' ||
             ((fullName.includes('w206_taillight') || fullName.includes('w206_tailgatelight')) && matName.includes('w206_lights'));
+
+          if (matName === 'lighta' || matName === 'glassred') {
+            paganiLightMeshes.push(obj);
+          }
 
           const isGaugeScreen =
             matName.includes('etk800_gauges') ||
@@ -1095,6 +1146,14 @@ function loadCar(carId) {
               m.metalness = 0.25;
               m.depthWrite = false;
             });
+          } else if (matName === 'lighta') {
+            nextMat = getStyledMat(origMat, 'pagani_light', (m) => {
+              m.emissive = new THREE.Color('#fff7ea');
+              if (m.map) m.emissiveMap = m.map;
+              m.emissiveIntensity = 0;
+              m.toneMapped = false;
+              headlightMats.push(m);
+            });
           } else if (isHeadlightGlow) {
             nextMat = getStyledMat(origMat, 'head', (m) => {
               m.emissive = new THREE.Color('#eef5ff');
@@ -1120,7 +1179,7 @@ function loadCar(carId) {
 
       // Resolve animated nodes first so we never double-transform already-animated door panels
       const animatedNodes = new Set();
-      if (gltf.animations && gltf.animations.length > 0) {
+      if (rawBoneDoors.length === 0 && gltf.animations && gltf.animations.length > 0) {
         doorClip = gltf.animations.find((c) => c.name.toLowerCase().includes('door')) || gltf.animations[0];
         doorClip.tracks.forEach((track) => {
           const parsed = THREE.PropertyBinding.parseTrackName(track.name);
@@ -1164,6 +1223,80 @@ function loadCar(carId) {
           rightDir.set(-forwardDir.z, 0, forwardDir.x).normalize();
         }
       }
+
+      if ((headL.isEmpty() || tailL.isEmpty()) && rigWheelFront.length >= 2 && rigWheelRear.length >= 2) {
+        const fMid = rigWheelFront.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / rigWheelFront.length);
+        const rMid = rigWheelRear.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / rigWheelRear.length);
+        const dir = fMid.sub(rMid);
+        dir.y = 0;
+        if (dir.lengthSq() > 0.1) {
+          dir.normalize();
+          if (Math.abs(dir.x) > 0.98) dir.set(Math.sign(dir.x), 0, 0);
+          else if (Math.abs(dir.z) > 0.98) dir.set(0, 0, Math.sign(dir.z));
+          forwardDir.copy(dir);
+          rightDir.set(-forwardDir.z, 0, forwardDir.x).normalize();
+        }
+      }
+
+      if ((headL.isEmpty() || tailL.isEmpty()) && paganiLightMeshes.length > 0) {
+        const vTmp = new THREE.Vector3();
+        paganiLightMeshes.forEach((mesh) => {
+          const posAttr = mesh.geometry?.attributes?.position;
+          if (!posAttr) return;
+          if (mesh.isSkinnedMesh && mesh.skeleton) mesh.skeleton.update();
+          const step = Math.max(1, Math.floor(posAttr.count / 180));
+          for (let i = 0; i < posAttr.count; i += step) {
+            if (typeof mesh.getVertexPosition === 'function') {
+              mesh.getVertexPosition(i, vTmp);
+              vTmp.applyMatrix4(mesh.matrixWorld);
+            } else {
+              vTmp.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
+            }
+            const fwd = vTmp.dot(forwardDir);
+            const lat = vTmp.dot(rightDir);
+            if (fwd > 1.25 && vTmp.y > 0.35 && vTmp.y < 0.95) {
+              if (lat < -0.22) headL.expandByPoint(vTmp);
+              else if (lat > 0.22) headR.expandByPoint(vTmp);
+            } else if (fwd < -1.25 && vTmp.y > 0.45 && vTmp.y < 1.05) {
+              if (lat < -0.22) tailL.expandByPoint(vTmp);
+              else if (lat > 0.22) tailR.expandByPoint(vTmp);
+            }
+          }
+        });
+      }
+
+      // Compute exact world-aligned local axes for bone-driven dihedral doors & active aero flaps
+      const rigWorldQ = new THREE.Quaternion();
+      rawBoneDoors.forEach(({ bone, side }) => {
+        bone.updateWorldMatrix(true, false);
+        bone.getWorldQuaternion(rigWorldQ);
+        const inwardSign = side === 'L' ? 1 : -1;
+        const axisWorld = new THREE.Vector3(0, 0.86, 0)
+          .addScaledVector(rightDir, 0.38 * inwardSign)
+          .addScaledVector(forwardDir, -0.28)
+          .normalize();
+        const localAxis = axisWorld.clone().applyQuaternion(rigWorldQ.clone().invert()).normalize();
+        if (bone.matrixWorld.determinant() < 0) localAxis.negate();
+        boneDoors.push({
+          bone,
+          baseQuat: bone.quaternion.clone(),
+          localAxis,
+          openAngle: side === 'L' ? -1.08 : 1.08
+        });
+      });
+
+      rawAeroFlaps.forEach(({ bone }) => {
+        bone.updateWorldMatrix(true, false);
+        bone.getWorldQuaternion(rigWorldQ);
+        const localXWorld = new THREE.Vector3(1, 0, 0).applyQuaternion(rigWorldQ);
+        const openSign = localXWorld.dot(rightDir) < 0 ? 1 : -1;
+        boneAeroFlaps.push({
+          bone,
+          baseQuat: bone.quaternion.clone(),
+          localAxis: new THREE.Vector3(1, 0, 0),
+          openAngle: openSign * 0.64
+        });
+      });
 
       // Align garage, mount twin exhaust emitters, and mount front & rear 3D Nigerian plates
       garage.group.rotation.y = Math.atan2(forwardDir.x, forwardDir.z);
@@ -1652,9 +1785,24 @@ function animate() {
     speedoNeedle.obj.quaternion.copy(speedoNeedle.baseQuat).multiply(needleDeltaQ);
   }
 
-  if (doorMixer && doorClip && doorOpenTime > 0) {
+  if (boneDoors.length > 0) {
+    doorProgress = THREE.MathUtils.lerp(doorProgress, state.doorsOpen ? 1 : 0, Math.min(1, dt * 3.8));
+    boneDoors.forEach((d) => {
+      boneDeltaQ.setFromAxisAngle(d.localAxis, d.openAngle * doorProgress);
+      d.bone.quaternion.copy(d.baseQuat).multiply(boneDeltaQ);
+    });
+  } else if (doorMixer && doorClip && doorOpenTime > 0) {
     doorProgress = THREE.MathUtils.lerp(doorProgress, state.doorsOpen ? 1 : 0, Math.min(1, dt * 3.8));
     doorMixer.setTime(Math.min(doorOpenTime, Math.max(0, doorProgress * doorOpenTime)));
+  }
+
+  if (boneAeroFlaps.length > 0) {
+    const aeroTarget = launchTimer >= 0 ? 1 : Math.min(1, (state.throttle || 0) * 1.15 + (state.doorsOpen ? 0.35 : 0));
+    aeroProgress = THREE.MathUtils.lerp(aeroProgress, aeroTarget, Math.min(1, dt * 6.5));
+    boneAeroFlaps.forEach((f) => {
+      boneDeltaQ.setFromAxisAngle(f.localAxis, f.openAngle * aeroProgress);
+      f.bone.quaternion.copy(f.baseQuat).multiply(boneDeltaQ);
+    });
   }
 
   exteriorLightProgress = THREE.MathUtils.lerp(exteriorLightProgress, state.lightsOn ? 1 : 0, Math.min(1, dt * 6));

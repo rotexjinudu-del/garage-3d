@@ -29,6 +29,15 @@ const AUDIO_PROFILES = {
     idleFreq: 2500,
     revFreqSpan: 6200,
     gainScale: 2.0
+  },
+  pagani: {
+    start: '/start.mp3',
+    loop: '/loop.mp3',
+    idleRate: 1.12,
+    revSpan: 1.68,
+    idleFreq: 2400,
+    revFreqSpan: 7200,
+    gainScale: 1.15
   }
 };
 
