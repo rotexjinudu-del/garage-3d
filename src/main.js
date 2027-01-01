@@ -33,6 +33,8 @@ import {
   update,
   onDisconnect
 } from './firebase.js';
+import { ShowroomCharacter } from './character.js';
+import { initAvatarAndAuth } from './avatarUI.js';
 
 const IS_MOBILE = typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 820);
 
@@ -216,6 +218,9 @@ const plateSloganEl = document.getElementById('plate-slogan-label');
 const plateRandomBtn = document.getElementById('plate-random');
 const plateViewRearBtn = document.getElementById('plate-view-rear');
 
+const showroomCharacter = new ShowroomCharacter(IS_MOBILE);
+initAvatarAndAuth({ character: showroomCharacter });
+
 let activePaint = getPaintById(DEFAULT_STATE.color);
 const targetPaintColor = new THREE.Color(activePaint.hex);
 const paintMats = [];
@@ -283,7 +288,7 @@ PLATE_STYLES.forEach((st) => {
 let preferredPlateMode = 'both';
 
 function getEffectivePlateMode(s = state) {
-  if (s.plateMode === 'both' || s.plateMode === 'rear' || s.plateMode === 'none') {
+  if (s.plateMode === 'both' || s.plateMode === 'front' || s.plateMode === 'rear' || s.plateMode === 'none') {
     return s.plateMode;
   }
   return s.frontPlate === false ? 'rear' : 'both';
@@ -295,7 +300,7 @@ platePlacementEl.querySelectorAll('.style-btn').forEach((btn) => {
     if (getCarById(activeCarId).defaultPlateMode !== 'none' && mode !== 'none') {
       preferredPlateMode = mode;
     }
-    patchRoom({ plateMode: mode, frontPlate: mode === 'both' });
+    patchRoom({ plateMode: mode, frontPlate: mode === 'both' || mode === 'front' });
   });
 });
 
@@ -921,12 +926,12 @@ function loadCar(carId) {
         nextPlateMode = preferredPlateMode || 'both';
       }
       if (nextPlateMode) {
-        state = { ...state, plateMode: nextPlateMode, frontPlate: nextPlateMode === 'both' };
+        state = { ...state, plateMode: nextPlateMode, frontPlate: nextPlateMode === 'both' || nextPlateMode === 'front' };
         renderPlateUI();
         if (fbOnline && roomReady) {
           update(getRoomRef(roomId), {
             plateMode: nextPlateMode,
-            frontPlate: nextPlateMode === 'both',
+            frontPlate: nextPlateMode === 'both' || nextPlateMode === 'front',
             updatedAt: Date.now()
           }).catch(() => {});
         }
@@ -1365,6 +1370,10 @@ function loadCar(carId) {
       garage.group.rotation.y = Math.atan2(forwardDir.x, forwardDir.z);
       exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR, carBox, car.exhaustLayout || null);
       plateSystem.attachToCar(carGroup, model, forwardDir, car.plateHeights || null, car.id, carBox);
+      if (!showroomCharacter.group.parent && carGroup.parent) {
+        carGroup.parent.add(showroomCharacter.group);
+      }
+      showroomCharacter.positionForCar(carBox, forwardDir, rightDir);
       console.info(`[Perf] ${car.name} scene setup: ${Math.round(performance.now() - loadT0)}ms`);
 
       const steerCenter = !steerBox.isEmpty()
@@ -1881,6 +1890,8 @@ function animate() {
     throttle: state.throttle || 0,
     launching: launchTimer >= 0
   });
+
+  showroomCharacter.update(dt, camera);
 
   wheelOmega = (virtualSpeedKmh / 3.6) / tireRadius;
   if (wheelOmega > 0.05) {

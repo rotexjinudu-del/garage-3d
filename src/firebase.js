@@ -1,5 +1,15 @@
 import { initializeApp } from 'firebase/app';
 import { getDatabase, ref, set, update, onValue, onDisconnect, get } from 'firebase/database';
+import {
+  getAuth,
+  onAuthStateChanged,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  GoogleAuthProvider,
+  signInWithPopup
+} from 'firebase/auth';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCvzlfYhEmB3eUMSaHJqd_72jQDSES7DaY",
@@ -13,6 +23,7 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 export const db = getDatabase(app);
+export const auth = getAuth(app);
 
 export const DEFAULT_STATE = {
   locked: true,
@@ -69,4 +80,50 @@ export async function ensureRoomState(roomId) {
   return r;
 }
 
-export { update, set, onValue, onDisconnect };
+// ---------- User Account & Saved Character Profile ----------
+export function getUserCharacterRef(uid) {
+  return ref(db, `users/${uid}/character`);
+}
+
+export async function signUpWithEmail(email, password, displayName = '') {
+  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  const cleanName = displayName.trim().slice(0, 24);
+  if (cleanName) {
+    await updateProfile(cred.user, { displayName: cleanName });
+  }
+  return cred.user;
+}
+
+export async function signInWithEmail(email, password) {
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return cred.user;
+}
+
+export async function signInWithGoogle() {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const cred = await signInWithPopup(auth, provider);
+  return cred.user;
+}
+
+export async function signOutUser() {
+  await signOut(auth);
+}
+
+export async function saveUserCharacter(uid, characterConfig) {
+  if (!uid) throw new Error('Account required to save character');
+  const payload = {
+    ...characterConfig,
+    updatedAt: Date.now()
+  };
+  await set(getUserCharacterRef(uid), payload);
+  return payload;
+}
+
+export async function loadUserCharacter(uid) {
+  if (!uid) return null;
+  const snap = await get(getUserCharacterRef(uid));
+  return snap.exists() ? snap.val() : null;
+}
+
+export { update, set, onValue, onDisconnect, onAuthStateChanged };

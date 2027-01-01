@@ -677,9 +677,9 @@ export class LicensePlateSystem {
   }
 
   setPlacement(mode) {
-    const m = mode === 'none' || mode === 'rear' ? mode : 'both';
-    this.showFront = m === 'both';
-    this.showRear = m !== 'none';
+    const m = mode === 'none' || mode === 'rear' || mode === 'front' ? mode : 'both';
+    this.showFront = m === 'both' || m === 'front';
+    this.showRear = m === 'both' || m === 'rear';
     if ((this.showFront || this.showRear) && !this.frontGroup && !this.rearGroup && this.pendingAttach) {
       const p = this.pendingAttach;
       this.pendingAttach = null;
