@@ -56,7 +56,7 @@ const CARS = [
     model: '/w206.glb',
     length: 4.75,
     engineLabel: '2.0L turbo',
-    plateHeights: { front: [0.33], rear: [0.65] },
+    plateHeights: { front: [0.33], rear: [0.85] },
     available: true
   },
   {
