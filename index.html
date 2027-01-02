@@ -513,6 +513,102 @@
       .car-meta { font-size: 12px; color: #a1a1aa; line-height: 1.5; }
       .car-cta { margin-top: 4px; font-size: 12px; font-weight: 600; color: #ffffff; letter-spacing: 0.08em; text-transform: uppercase; }
 
+
+      /* ---------- maHd Cinematic Title Screen ---------- */
+      #mahd-splash {
+        position: fixed; inset: 0; z-index: 95;
+        display: flex; align-items: center; justify-content: center;
+        background:
+          radial-gradient(circle at 50% 42%, rgba(28, 34, 46, 0.92) 0%, rgba(10, 11, 16, 0.97) 58%, #050608 100%);
+        overflow: hidden;
+        transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.65s;
+      }
+      #mahd-splash.dismissed {
+        opacity: 0; transform: scale(1.04); visibility: hidden; pointer-events: none;
+      }
+      #mahd-splash-canvas {
+        position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+      }
+      .mahd-bg-mech {
+        position: absolute; inset: 0;
+        display: flex; align-items: center; justify-content: center;
+        pointer-events: none; opacity: 0.24;
+      }
+      .mahd-bg-mech svg {
+        width: min(980px, 118vw); height: auto; overflow: visible;
+      }
+      @keyframes gearCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+      @keyframes gearCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+      @keyframes enginePulse {
+        0%, 100% { opacity: 0.55; filter: drop-shadow(0 0 12px rgba(56, 242, 200, 0.18)); }
+        50% { opacity: 0.9; filter: drop-shadow(0 0 22px rgba(225, 29, 72, 0.28)); }
+      }
+      .gear-cw { transform-box: fill-box; transform-origin: center; animation: gearCW 26s linear infinite; }
+      .gear-ccw { transform-box: fill-box; transform-origin: center; animation: gearCCW 18s linear infinite; }
+      .gear-fast { transform-box: fill-box; transform-origin: center; animation: gearCW 12s linear infinite; }
+      .engine-core { animation: enginePulse 3.6s ease-in-out infinite; }
+      .mahd-splash-inner {
+        position: relative; z-index: 2;
+        text-align: center; padding: 28px 22px;
+        max-width: 780px; width: 100%;
+        display: flex; flex-direction: column; align-items: center; gap: 14px;
+      }
+      .mahd-kicker {
+        font-size: 11px; font-weight: 700; letter-spacing: 0.36em;
+        text-transform: uppercase; color: #38f2c8;
+        padding: 6px 14px; border-radius: 999px;
+        border: 1px solid rgba(56, 242, 200, 0.28);
+        background: rgba(56, 242, 200, 0.06);
+      }
+      .mahd-title-main {
+        font-size: clamp(3.1rem, 10vw, 6.8rem);
+        font-weight: 900; line-height: 0.94;
+        letter-spacing: 0.08em; text-transform: uppercase;
+        background: linear-gradient(180deg, #ffffff 0%, #dce2ee 56%, #7d8699 100%);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+        filter: drop-shadow(0 14px 36px rgba(0, 0, 0, 0.72));
+      }
+      .mahd-title-by {
+        display: flex; align-items: center; gap: 14px;
+        font-size: clamp(1.15rem, 3vw, 1.85rem);
+        font-weight: 300; letter-spacing: 0.26em; color: #a1a1aa;
+        margin-top: -4px;
+      }
+      .mahd-title-by strong {
+        font-weight: 800; letter-spacing: 0.14em; color: #f8fafc;
+        text-shadow: 0 0 24px rgba(56, 242, 200, 0.38);
+      }
+      .mahd-title-by::before, .mahd-title-by::after {
+        content: ""; width: clamp(28px, 6vw, 68px); height: 1px;
+        background: linear-gradient(90deg, transparent, rgba(225, 29, 72, 0.75), transparent);
+      }
+      .mahd-lineup {
+        display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+        margin-top: 4px;
+      }
+      .mahd-chip {
+        font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
+        padding: 6px 12px; border-radius: 999px;
+        border: 1px solid rgba(255,255,255,0.14);
+        background: rgba(255,255,255,0.04); color: #d4d4d8;
+      }
+      .mahd-enter-btn {
+        margin-top: 14px;
+        padding: 15px 40px; border-radius: 999px; cursor: pointer;
+        border: 1px solid rgba(255,255,255,0.85);
+        background: #ffffff; color: #07080b;
+        font-size: 13px; font-weight: 800; letter-spacing: 0.24em; text-transform: uppercase;
+        box-shadow: 0 12px 42px rgba(255,255,255,0.16), 0 0 32px rgba(56,242,200,0.18);
+        transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+      }
+      .mahd-enter-btn:hover {
+        transform: translateY(-2px) scale(1.02);
+        box-shadow: 0 16px 48px rgba(255,255,255,0.26), 0 0 42px rgba(56,242,200,0.34);
+      }
+      .mahd-dev-foot {
+        margin-top: 10px; font-size: 10px; letter-spacing: 0.28em;
+        color: rgba(212, 212, 216, 0.48); text-transform: uppercase;
+      }
     </style>
   </head>
   <body>
@@ -690,5 +786,149 @@
     <div class="toast" id="toast"></div>
 
     <script type="module" src="/src/main.js"></script>
+  
+    <div id="mahd-splash" role="dialog" aria-label="Garage 3D by maHd">
+      <canvas id="mahd-splash-canvas"></canvas>
+      <div class="mahd-bg-mech" aria-hidden="true">
+        <svg viewBox="0 0 900 500" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Left Interlocking Gear -->
+          <g class="gear-cw" stroke="#94a3b8" stroke-width="2.5">
+            <circle cx="215" cy="255" r="88" stroke-dasharray="18 12" stroke-width="14"/>
+            <circle cx="215" cy="255" r="68"/>
+            <circle cx="215" cy="255" r="24"/>
+            <line x1="215" y1="187" x2="215" y2="323"/>
+            <line x1="147" y1="255" x2="283" y2="255"/>
+            <line x1="167" y1="207" x2="263" y2="303"/>
+            <line x1="263" y1="207" x2="167" y2="303"/>
+          </g>
+          <!-- Upper Secondary Gear -->
+          <g class="gear-ccw" stroke="#e11d48" stroke-width="2.2">
+            <circle cx="322" cy="148" r="52" stroke-dasharray="13 9" stroke-width="11"/>
+            <circle cx="322" cy="148" r="38"/>
+            <circle cx="322" cy="148" r="14"/>
+            <line x1="322" y1="110" x2="322" y2="186"/>
+            <line x1="284" y1="148" x2="360" y2="148"/>
+          </g>
+          <!-- Right Large Drive Gear -->
+          <g class="gear-ccw" stroke="#94a3b8" stroke-width="2.5">
+            <circle cx="685" cy="245" r="96" stroke-dasharray="20 12" stroke-width="14"/>
+            <circle cx="685" cy="245" r="74"/>
+            <circle cx="685" cy="245" r="26"/>
+            <line x1="685" y1="171" x2="685" y2="319"/>
+            <line x1="611" y1="245" x2="759" y2="245"/>
+            <line x1="633" y1="193" x2="737" y2="297"/>
+            <line x1="737" y1="193" x2="633" y2="297"/>
+          </g>
+          <!-- Lower Pinion Gear -->
+          <g class="gear-fast" stroke="#38f2c8" stroke-width="2">
+            <circle cx="578" cy="354" r="46" stroke-dasharray="12 8" stroke-width="10"/>
+            <circle cx="578" cy="354" r="32"/>
+            <circle cx="578" cy="354" r="11"/>
+          </g>
+          <!-- Center V-Engine Technical Silhouette -->
+          <g class="engine-core" stroke="#e2e8f0" stroke-width="2.5" stroke-linejoin="round">
+            <path d="M385 182 L450 156 L515 182 L542 252 L505 322 L395 322 L358 252 Z" fill="rgba(15,18,26,0.45)"/>
+            <path d="M366 196 L402 162 L434 196 L398 232 Z" stroke="#e11d48"/>
+            <path d="M534 196 L498 162 L466 196 L502 232 Z" stroke="#e11d48"/>
+            <circle cx="450" cy="274" r="30" stroke="#38f2c8"/>
+            <circle cx="450" cy="274" r="12"/>
+            <line x1="450" y1="244" x2="404" y2="198"/>
+            <line x1="450" y1="244" x2="496" y2="198"/>
+            <rect x="424" y="136" width="52" height="16" rx="4"/>
+            <path d="M398 322 L408 356 L492 356 L502 322"/>
+            <!-- Twin Turbo Volutes -->
+            <circle cx="348" cy="282" r="22" stroke="#38f2c8"/>
+            <circle cx="552" cy="282" r="22" stroke="#38f2c8"/>
+          </g>
+          <!-- Subtle Bioluminescent Corner Mushrooms (maHd Alias) -->
+          <g stroke="#38f2c8" stroke-width="1.8" opacity="0.72">
+            <path d="M74 456 Q96 420 124 456 Z" fill="rgba(56,242,200,0.14)"/>
+            <path d="M99 456 L96 488"/>
+            <path d="M116 468 Q130 444 148 468 Z" fill="rgba(245,176,65,0.16)" stroke="#f5b041"/>
+            <path d="M132 468 L134 488" stroke="#f5b041"/>
+            <path d="M768 462 Q794 422 824 462 Z" fill="rgba(56,242,200,0.14)"/>
+            <path d="M796 462 L799 488"/>
+          </g>
+        </svg>
+      </div>
+
+      <div class="mahd-splash-inner">
+        <div class="mahd-kicker">BAY 01 // INTERACTIVE 3D TUNER GARAGE</div>
+        <h1 class="mahd-title-main">GARAGE 3D</h1>
+        <div class="mahd-title-by">by <strong>maHd</strong></div>
+        <div class="mahd-lineup">
+          <span class="mahd-chip">Panamera V8</span>
+          <span class="mahd-chip">Mercedes W206</span>
+          <span class="mahd-chip">Pagani V12</span>
+        </div>
+        <button class="mahd-enter-btn" id="mahd-enter-btn" type="button">Enter Garage</button>
+        <div class="mahd-dev-foot">Developed by Oshun Oluwarotimi Chinedu</div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        const splash = document.getElementById('mahd-splash');
+        const btn = document.getElementById('mahd-enter-btn');
+        const cvs = document.getElementById('mahd-splash-canvas');
+        if (!splash || !btn || !cvs) return;
+
+        let active = true;
+        const ctx = cvs.getContext('2d');
+        const flies = Array.from({ length: 34 }, (_, i) => ({
+          x: Math.random(),
+          y: Math.random(),
+          vx: (Math.random() - 0.5) * 0.00055,
+          vy: (Math.random() - 0.5) * 0.00045,
+          r: 1.4 + Math.random() * 2.4,
+          ph: Math.random() * Math.PI * 2,
+          col: i % 3 === 0 ? '56, 242, 200' : '255, 209, 102'
+        }));
+
+        const resize = () => {
+          cvs.width = window.innerWidth;
+          cvs.height = window.innerHeight;
+        };
+        resize();
+        window.addEventListener('resize', resize);
+
+        const draw = (t) => {
+          if (!active) return;
+          ctx.clearRect(0, 0, cvs.width, cvs.height);
+          for (const f of flies) {
+            f.x = (f.x + f.vx + 1) % 1;
+            f.y = (f.y + f.vy + 1) % 1;
+            const px = f.x * cvs.width;
+            const py = f.y * cvs.height;
+            const a = 0.25 + 0.65 * (0.5 + 0.5 * Math.sin(t * 0.0022 + f.ph));
+            const g = ctx.createRadialGradient(px, py, 0, px, py, f.r * 5.5);
+            g.addColorStop(0, 'rgba(' + f.col + ',' + a + ')');
+            g.addColorStop(1, 'rgba(' + f.col + ',0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(px, py, f.r * 5.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          requestAnimationFrame(draw);
+        };
+        requestAnimationFrame(draw);
+
+        const dismiss = () => {
+          if (!active) return;
+          active = false;
+          splash.classList.add('dismissed');
+          window.removeEventListener('resize', resize);
+          window.setTimeout(() => splash.remove(), 700);
+        };
+        btn.addEventListener('click', dismiss);
+        window.addEventListener('keydown', function onKey(e) {
+          if (!active) { window.removeEventListener('keydown', onKey); return; }
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            dismiss();
+            window.removeEventListener('keydown', onKey);
+          }
+        });
+      })();
+    </script>
   </body>
 </html>

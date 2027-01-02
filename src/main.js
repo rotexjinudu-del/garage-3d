@@ -481,7 +481,9 @@ camera.position.copy(targetCamPos);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_MOBILE ? 1.25 : 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = IS_MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -765,8 +767,19 @@ const garage = buildGarage(scene, renderer);
 const exhaustSmoke = new ExhaustSmoke(scene, 96);
 
 // Garage Lighting Rig
-const keyLight = new THREE.DirectionalLight('#ffffff', 1.85);
+const keyLight = new THREE.DirectionalLight('#ffffff', 1.95);
 keyLight.position.set(3.5, 5.6, 4.5);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(IS_MOBILE ? 1024 : 2048, IS_MOBILE ? 1024 : 2048);
+keyLight.shadow.camera.near = 0.5;
+keyLight.shadow.camera.far = 18;
+keyLight.shadow.camera.left = -5.2;
+keyLight.shadow.camera.right = 5.2;
+keyLight.shadow.camera.top = 5.2;
+keyLight.shadow.camera.bottom = -5.2;
+keyLight.shadow.bias = -0.0004;
+keyLight.shadow.normalBias = 0.025;
+keyLight.shadow.radius = 2.8;
 scene.add(keyLight);
 
 const fillLight = new THREE.DirectionalLight('#c5d4f0', 1.15);
@@ -1365,6 +1378,13 @@ function loadCar(carId) {
       garage.group.rotation.y = Math.atan2(forwardDir.x, forwardDir.z);
       exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR, carBox, car.exhaustLayout || null);
       plateSystem.attachToCar(carGroup, model, forwardDir, car.plateHeights || null, car.id, carBox);
+      model.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const m = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+        const isGlass = Boolean(m && (m.transparent || (m.transmission && m.transmission > 0.2)));
+        obj.castShadow = !isGlass;
+        obj.receiveShadow = true;
+      });
       console.info(`[Perf] ${car.name} scene setup: ${Math.round(performance.now() - loadT0)}ms`);
 
       const steerCenter = !steerBox.isEmpty()
@@ -1881,6 +1901,8 @@ function animate() {
     throttle: state.throttle || 0,
     launching: launchTimer >= 0
   });
+  if (garage.update) garage.update(dt);
+
   wheelOmega = (virtualSpeedKmh / 3.6) / tireRadius;
   if (wheelOmega > 0.05) {
     const spinStep = Math.min(wheelOmega, 18) * dt;
