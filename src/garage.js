@@ -699,8 +699,10 @@ export function buildGarage(scene, renderer) {
     depthWrite: false
   });
 
+  const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
   const addBox = (parent, w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0, shadow = false) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const m = new THREE.Mesh(unitBoxGeo, mat);
+    m.scale.set(w, h, d);
     m.position.set(x, y, z);
     if (rx || ry || rz) m.rotation.set(rx, ry, rz);
     if (shadow && !IS_MOBILE) m.castShadow = true;
@@ -710,13 +712,15 @@ export function buildGarage(scene, renderer) {
   };
 
   // ---------- 1. Live Planar Reflection Floor + Epoxy Overlay + Dedicated Crisp Shadow Catcher ----------
-  const reflectRes = IS_MOBILE ? 512 : 1024;
+  const reflectRes = IS_MOBILE ? 384 : 768;
   const reflector = new Reflector(new THREE.PlaneGeometry(W, D), {
     clipBias: 0.003,
     textureWidth: reflectRes,
     textureHeight: reflectRes,
-    color: 0x626a7c
+    color: 0x626a7c,
+    multisample: 0
   });
+  reflector.visible = false;
   reflector.rotation.x = -Math.PI / 2;
   reflector.position.y = 0.0;
   group.add(reflector);
@@ -1154,6 +1158,8 @@ export function buildGarage(scene, renderer) {
   const sharedRimLipGeo = new THREE.TorusGeometry(tyreRimR, 0.012, 8, IS_MOBILE ? 20 : 28);
   const sharedHubGeo = new THREE.CylinderGeometry(0.056, 0.062, 0.09, 14);
   const sharedRotorGeo = new THREE.CylinderGeometry(0.185, 0.185, 0.022, 20);
+  const sharedNutGeo = sharedNutGeo;
+  const sharedSpokeGeo = sharedSpokeGeo;
 
   function createRealisticTyre(rimMat = null) {
     const g = new THREE.Group();
@@ -1365,6 +1371,7 @@ export function buildGarage(scene, renderer) {
   const propLoader = new GLTFLoader();
   propLoader.setCrossOrigin('anonymous');
 
+  let onPropDone = null;
   function loadAndPlaceProp(url, placements, targetDim = null, scaleByMaxDim = false) {
     propLoader.load(
       url,
@@ -1404,12 +1411,19 @@ export function buildGarage(scene, renderer) {
           if (p.s) inst.scale.setScalar(p.s);
           group.add(inst);
         });
+        if (onPropDone) onPropDone();
       },
       undefined,
       (err) => console.warn(`Garage prop skipped (${url}):`, err?.message || err)
     );
   }
 
+  let propsStarted = false;
+  function loadProps(cb) {
+    if (propsStarted) return;
+    propsStarted = true;
+    onPropDone = cb || null;
+    setTimeout(() => {
   loadAndPlaceProp(POLYHAVEN_PROPS.toolChest, [
     { x: -4.85, y: 0, z: backZ + 0.56, ry: 0.04 }
   ], 1.18);
@@ -1455,6 +1469,8 @@ export function buildGarage(scene, renderer) {
     { x: 0.16, y: benchTopY + 0.005, z: benchZ + 0.22, ry: -0.42, s: 1.35 }
   ], null);
 
+    }, 150);
+  }
   // ---------- 8. maHd Brand Alias: Bioluminescent Mushrooms & Drifting Fireflies ----------
   const mushroomCapProfile = [
     new THREE.Vector2(0.0, 0.095),
@@ -1651,7 +1667,9 @@ export function buildGarage(scene, renderer) {
   group.add(bayLight);
 
   let animT = 0;
-  function update(dt) {
+  function update(dt, paused = false) {
+    reflector.visible = !paused;
+    if (paused) return;
     animT += Math.min(0.05, dt || 0.016);
     const posArr = ffGeo.attributes.position.array;
     const colArr = ffGeo.attributes.color.array;
@@ -1675,5 +1693,5 @@ export function buildGarage(scene, renderer) {
     mushroomMats[1].emissiveIntensity = 0.95 + 0.30 * Math.cos(animT * 1.15);
   }
 
-  return { group, update };
+  return { group, update, loadProps };
 }

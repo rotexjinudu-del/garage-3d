@@ -548,11 +548,13 @@
         display: flex; flex-direction: column; align-items: center; gap: 10px;
       }
       .mahd-kicker {
-        font-size: 11px; font-weight: 700; letter-spacing: 0.34em;
-        text-transform: uppercase; color: #38f2c8;
-        padding: 6px 15px; border-radius: 999px;
-        border: 1px solid rgba(56, 242, 200, 0.30);
-        background: rgba(56, 242, 200, 0.06);
+        position: absolute; right: 20px; bottom: 20px; z-index: 2;
+        font-size: 9px; font-weight: 600; letter-spacing: 0.24em;
+        text-transform: uppercase; color: rgba(212, 212, 216, 0.42);
+        pointer-events: none;
+      }
+      @media (max-width: 720px) {
+        .mahd-kicker { bottom: 36px; right: 14px; font-size: 8px; }
       }
       .mahd-title-main {
         font-size: clamp(2.8rem, 8.8vw, 6.1rem);
@@ -692,7 +694,6 @@
       </div>
 
       <div class="mahd-intro-inner">
-        <div class="mahd-kicker">INTERACTIVE 3D GARAGE</div>
         <h1 class="mahd-title-main">GARAGE 3D</h1>
         <div class="mahd-by-row"><span>BY</span></div>
         <div class="mahd-logo-stage">
@@ -707,6 +708,7 @@
         </div>
       </div>
       <div class="mahd-dev-foot">Developed by Oshun Oluwarotimi Chinedu</div>
+      <div class="mahd-kicker">INTERACTIVE 3D GARAGE</div>
     </div>
 
     <!-- Car Selector Screen -->

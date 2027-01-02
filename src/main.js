@@ -483,6 +483,10 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_MOBILE ? 1.25 : 2));
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+let shadowFrames = 90;
+let lastShadowDoorState = null;
 renderer.shadowMap.type = IS_MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
@@ -1378,6 +1382,8 @@ function loadCar(carId) {
       garage.group.rotation.y = Math.atan2(forwardDir.x, forwardDir.z);
       exhaustSmoke.attachToCar(carGroup, model, forwardDir, rightDir, tailL, tailR, carBox, car.exhaustLayout || null);
       plateSystem.attachToCar(carGroup, model, forwardDir, car.plateHeights || null, car.id, carBox);
+      shadowFrames = 90;
+      if (garage.loadProps) garage.loadProps(() => { shadowFrames = Math.max(shadowFrames, 20); });
       model.traverse((obj) => {
         if (!obj.isMesh) return;
         const m = Array.isArray(obj.material) ? obj.material[0] : obj.material;
@@ -1901,7 +1907,19 @@ function animate() {
     throttle: state.throttle || 0,
     launching: launchTimer >= 0
   });
-  if (garage.update) garage.update(dt);
+  const titleVisible = Boolean(titleScreen && !titleScreen.classList.contains('hidden'));
+  if (garage.update) garage.update(dt, titleVisible);
+  if (state.doorsOpen !== lastShadowDoorState) {
+    lastShadowDoorState = state.doorsOpen;
+    shadowFrames = Math.max(shadowFrames, 180);
+  }
+  if (virtualSpeedKmh > 0.1 || state.launching || (state.throttle || 0) > 0.05) {
+    shadowFrames = Math.max(shadowFrames, 12);
+  }
+  if (!titleVisible && shadowFrames > 0) {
+    renderer.shadowMap.needsUpdate = true;
+    shadowFrames--;
+  }
 
   wheelOmega = (virtualSpeedKmh / 3.6) / tireRadius;
   if (wheelOmega > 0.05) {
