@@ -1373,49 +1373,78 @@ export function buildGarage(scene, renderer) {
 
   let onPropDone = null;
   function loadAndPlaceProp(url, placements, targetDim = null, scaleByMaxDim = false) {
-    propLoader.load(
-      url,
-      (gltf) => {
-        const src = gltf.scene;
-        src.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(src);
-        const size = box.getSize(new THREE.Vector3());
-        const center = box.getCenter(new THREE.Vector3());
+    const slugM = url.match(/\/1k\/([^/]+)\//);
+    const slug = slugM ? slugM[1] : null;
+    const fallbackHex = /tyre/i.test(url) ? '#181a1f' : /jerrycan|toolbox/i.test(url) ? '#7f1d1d' : '#2a2f3a';
 
-        const refDim = scaleByMaxDim ? Math.max(size.x, size.y, size.z) : size.y;
-        const scale = targetDim && refDim > 0.001 ? targetDim / refDim : 1.0;
-
-        const norm = new THREE.Group();
-        src.scale.setScalar(scale);
-        src.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-        norm.add(src);
-
-        norm.traverse((obj) => {
-          if (!obj.isMesh) return;
-          obj.castShadow = !IS_MOBILE;
-          obj.receiveShadow = true;
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          mats.forEach((m) => {
-            if (!m) return;
-            m.envMapIntensity = 1.05;
-            ['map', 'normalMap', 'roughnessMap', 'metalnessMap'].forEach((k) => {
-              if (m[k] && m[k].anisotropy > maxAniso) m[k].anisotropy = maxAniso;
+    const runLoad = (gltfUrl, incMap) => {
+      const manager = new THREE.LoadingManager();
+      if (incMap) {
+        manager.setURLModifier((reqUrl) => {
+          const clean = decodeURIComponent(reqUrl).split('?')[0];
+          for (const [rel, meta] of Object.entries(incMap)) {
+            if (meta?.url && (clean.endsWith(rel) || clean.endsWith('/' + rel.split('/').pop()))) {
+              return meta.url;
+            }
+          }
+          return reqUrl;
+        });
+      }
+      const gl = new GLTFLoader(manager);
+      gl.setCrossOrigin('anonymous');
+      gl.load(
+        gltfUrl,
+        (gltf) => {
+          const src = gltf.scene;
+          src.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(src);
+          const size = box.getSize(new THREE.Vector3());
+          const center = box.getCenter(new THREE.Vector3());
+          const refDim = scaleByMaxDim ? Math.max(size.x, size.y, size.z) : size.y;
+          const scale = targetDim && refDim > 0.001 ? targetDim / refDim : 1.0;
+          const norm = new THREE.Group();
+          src.scale.setScalar(scale);
+          src.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+          norm.add(src);
+          norm.traverse((obj) => {
+            if (!obj.isMesh) return;
+            obj.castShadow = !IS_MOBILE;
+            obj.receiveShadow = true;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((mat) => {
+              if (!mat) return;
+              mat.envMapIntensity = 1.05;
+              if (!mat.map && mat.color && mat.color.r > 0.85 && mat.color.g > 0.85 && mat.color.b > 0.85) {
+                mat.color.set(fallbackHex);
+                mat.roughness = Math.max(mat.roughness || 0.5, 0.55);
+              }
+              ['map', 'normalMap', 'roughnessMap', 'metalnessMap'].forEach((k) => {
+                if (mat[k] && mat[k].anisotropy > maxAniso) mat[k].anisotropy = maxAniso;
+              });
             });
           });
-        });
+          placements.forEach((p, idx) => {
+            const inst = idx === 0 ? norm : norm.clone(true);
+            inst.position.set(p.x, p.y ?? 0, p.z);
+            inst.rotation.set(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0);
+            if (p.s) inst.scale.setScalar(p.s);
+            group.add(inst);
+          });
+          if (onPropDone) onPropDone();
+        },
+        undefined,
+        (err) => console.warn(`Garage prop skipped (${gltfUrl}):`, err?.message || err)
+      );
+    };
 
-        placements.forEach((p, idx) => {
-          const inst = idx === 0 ? norm : norm.clone(true);
-          inst.position.set(p.x, p.y ?? 0, p.z);
-          inst.rotation.set(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0);
-          if (p.s) inst.scale.setScalar(p.s);
-          group.add(inst);
-        });
-        if (onPropDone) onPropDone();
-      },
-      undefined,
-      (err) => console.warn(`Garage prop skipped (${url}):`, err?.message || err)
-    );
+    if (!slug) { runLoad(url, null); return; }
+    fetch(`https://api.polyhaven.com/files/${slug}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const entry = data?.gltf?.['1k']?.gltf;
+        runLoad(entry?.url || url, entry?.include || null);
+      })
+      .catch(() => runLoad(url, null));
   }
 
   let propsStarted = false;

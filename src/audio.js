@@ -24,9 +24,9 @@ const AUDIO_PROFILES = {
     loop: '/w206-loop.mp3',
     idleRate: 0.96,
     revSpan: 1.28,
-    idleFreq: 2500,
-    revFreqSpan: 6200,
-    gainScale: 2.0
+    idleFreq: 3400,
+    revFreqSpan: 6800,
+    gainScale: 1.95
   },
   pagani: {
     synth: 'v12-biturbo',
@@ -81,6 +81,29 @@ function createNoiseBuffer(ctx, durationSec = 2.0) {
     data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.22) * 0.72));
   }
   return buf;
+}
+
+function normalizeAudioBuffer(buffer, targetRms = 0.26) {
+  const chCount = buffer.numberOfChannels;
+  let sumSq = 0, count = 0;
+  for (let c = 0; c < chCount; c++) {
+    const d = buffer.getChannelData(c);
+    for (let i = 0; i < d.length; i += 2) {
+      const v = d[i];
+      if (Math.abs(v) > 0.008) { sumSq += v * v; count++; }
+    }
+  }
+  if (count < 64) return buffer;
+  const rms = Math.sqrt(sumSq / count);
+  if (rms < 1e-4) return buffer;
+  const gain = Math.min(9.5, Math.max(0.6, targetRms / rms));
+  for (let c = 0; c < chCount; c++) {
+    const d = buffer.getChannelData(c);
+    for (let i = 0; i < d.length; i++) {
+      d[i] = Math.tanh(d[i] * gain * 1.12) * 0.94;
+    }
+  }
+  return buffer;
 }
 
 function findActiveBounds(buffer, threshold = 0.008, edgeInset = true) {
@@ -187,6 +210,8 @@ export class EngineAudio {
         this.ctx.decodeAudioData(sArr),
         this.ctx.decodeAudioData(lArr)
       ]);
+      normalizeAudioBuffer(sBuf, 0.28);
+      normalizeAudioBuffer(lBuf, 0.26);
       const bank = {
         startBuf: sBuf,
         loopBuf: lBuf,

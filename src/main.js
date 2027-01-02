@@ -56,6 +56,7 @@ const CARS = [
     model: '/w206.glb',
     length: 4.75,
     engineLabel: '2.0L turbo',
+    plateHeights: { front: [0.33], rear: [0.65] },
     available: true
   },
   {
@@ -908,6 +909,64 @@ function clearCurrentCar() {
   }
 }
 
+const glbBufferCache = new Map();
+const glbFetchInflight = new Map();
+let carsPrefetched = false;
+
+function fetchGlbBuffer(url, onProgress) {
+  if (glbBufferCache.has(url)) return Promise.resolve(glbBufferCache.get(url));
+  if (glbFetchInflight.has(url)) return glbFetchInflight.get(url);
+  const req = fetch(url)
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+      if (!onProgress || !res.body) {
+        const buf = await res.arrayBuffer();
+        glbBufferCache.set(url, buf);
+        return buf;
+      }
+      const total = Number(res.headers.get('content-length')) || 0;
+      const reader = res.body.getReader();
+      const chunks = [];
+      let loaded = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        loaded += value.byteLength;
+        onProgress({ lengthComputable: total > 0, loaded, total });
+      }
+      const merged = new Uint8Array(loaded);
+      let off = 0;
+      for (const c of chunks) { merged.set(c, off); off += c.byteLength; }
+      glbBufferCache.set(url, merged.buffer);
+      return merged.buffer;
+    })
+    .finally(() => glbFetchInflight.delete(url));
+  glbFetchInflight.set(url, req);
+  return req;
+}
+
+function loadGltfCached(url, onLoad, onProgress, onError) {
+  fetchGlbBuffer(url, onProgress)
+    .then((buf) => {
+      if (onProgress) onProgress({ lengthComputable: true, loaded: buf.byteLength, total: buf.byteLength });
+      loader.parse(buf.slice(0), '', onLoad, onError);
+    })
+    .catch((err) => { if (onError) onError(err); });
+}
+
+function prefetchOtherCars(currentId) {
+  if (carsPrefetched) return;
+  carsPrefetched = true;
+  CARS.filter((c) => c.available && c.model && c.id !== currentId).forEach((c, idx) => {
+    setTimeout(() => { fetchGlbBuffer(c.model).catch(() => {}); }, 800 + idx * 1000);
+  });
+  setTimeout(() => {
+    fetch('/w206-start.mp3').catch(() => {});
+    fetch('/w206-loop.mp3').catch(() => {});
+  }, 1400);
+}
+
 function loadCar(carId) {
   const car = getCarById(carId);
   if (!car || !car.model) return;
@@ -920,7 +979,7 @@ function loadCar(carId) {
   loaderFill.style.width = '5%';
   loaderText.textContent = `Loading...`;
 
-  loader.load(
+  loadGltfCached(
     car.model,
     (gltf) => {
       if (reqId !== loadToken) return;
@@ -1384,6 +1443,7 @@ function loadCar(carId) {
       plateSystem.attachToCar(carGroup, model, forwardDir, car.plateHeights || null, car.id, carBox);
       shadowFrames = 90;
       if (garage.loadProps) garage.loadProps(() => { shadowFrames = Math.max(shadowFrames, 20); });
+      prefetchOtherCars(car.id);
       model.traverse((obj) => {
         if (!obj.isMesh) return;
         const m = Array.isArray(obj.material) ? obj.material[0] : obj.material;

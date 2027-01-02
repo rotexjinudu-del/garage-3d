@@ -336,7 +336,7 @@ export class LicensePlateSystem {
     const plateRejectRe = /(signal|stalk|skid|kick|scuff|step|sill|name|back|base|floor|pedal|brake|caliper|disc|clutch|wheel|tire|tyre|glass|window|light|lamp|gauge|dash|interior|seat|door|mirror|emblem|badge|logo)/i;
 
     // Fast path: reuse cached mount coordinates on repeat car swaps (0 raycasts)
-    if (cacheKey && !plateHeights && this.mountCache.has(cacheKey)) {
+    if (cacheKey && this.mountCache.has(cacheKey)) {
       const cached = this.mountCache.get(cacheKey);
       if (cached.hideNative) {
         model.traverse((obj) => {
@@ -642,16 +642,18 @@ export class LicensePlateSystem {
       return { pos, mode: Array.isArray(customHeights) ? 'override' : 'auto-scan' };
     };
 
+    if (plateHeights?.front) nativeFront.forEach(({ obj }) => { obj.visible = false; });
+    if (plateHeights?.rear) nativeRear.forEach(({ obj }) => { obj.visible = false; });
     const frontMount =
-      (!plateHeights?.front ? mountFromNative(nativeFront, forwardDir, 0.016) : null) ||
-      scanAutoSurface(forwardDir, true, frontLat, 0.022, plateHeights?.front || null);
+      (!plateHeights?.front ? mountFromNative(nativeFront, forwardDir, 0.015) : null) ||
+      scanAutoSurface(forwardDir, true, frontLat, 0.016, plateHeights?.front || null);
     const rearMount =
-      (!plateHeights?.rear ? mountFromNative(nativeRear, backwardDir, 0.016) : null) ||
-      scanAutoSurface(backwardDir, false, rearLat, 0.020, plateHeights?.rear || null);
+      (!plateHeights?.rear ? mountFromNative(nativeRear, backwardDir, 0.015) : null) ||
+      scanAutoSurface(backwardDir, false, rearLat, 0.015, plateHeights?.rear || null);
 
     mountGroups(frontMount.pos, rearMount.pos);
 
-    if (cacheKey && !plateHeights) {
+    if (cacheKey) {
       this.mountCache.set(cacheKey, {
         frontPos: frontMount.pos.clone(),
         rearPos: rearMount.pos.clone(),
