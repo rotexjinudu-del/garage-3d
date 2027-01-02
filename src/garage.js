@@ -1158,8 +1158,8 @@ export function buildGarage(scene, renderer) {
   const sharedRimLipGeo = new THREE.TorusGeometry(tyreRimR, 0.012, 8, IS_MOBILE ? 20 : 28);
   const sharedHubGeo = new THREE.CylinderGeometry(0.056, 0.062, 0.09, 14);
   const sharedRotorGeo = new THREE.CylinderGeometry(0.185, 0.185, 0.022, 20);
-  const sharedNutGeo = sharedNutGeo;
-  const sharedSpokeGeo = sharedSpokeGeo;
+  const sharedNutGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.035, 6);
+  const sharedSpokeGeo = new THREE.BoxGeometry(0.018, 0.022, tyreRimR - 0.045);
 
   function createRealisticTyre(rimMat = null) {
     const g = new THREE.Group();
@@ -1184,7 +1184,7 @@ export function buildGarage(scene, renderer) {
       g.add(hub);
 
       // Center-lock anodized nut
-      const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.035, 6), crimsonToolMat);
+      const nut = new THREE.Mesh(sharedNutGeo, crimsonToolMat);
       nut.position.y = 0.095;
       g.add(nut);
 
@@ -1198,7 +1198,7 @@ export function buildGarage(scene, renderer) {
         const baseA = (i / 5) * Math.PI * 2;
         [-0.14, 0.14].forEach((off) => {
           const a = baseA + off;
-          const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.022, tyreRimR - 0.045), rimMat);
+          const spoke = new THREE.Mesh(sharedSpokeGeo, rimMat);
           const midR = (tyreRimR + 0.045) * 0.5;
           spoke.position.set(Math.sin(a) * midR, 0.068, Math.cos(a) * midR);
           spoke.rotation.y = a;
