@@ -34,7 +34,7 @@ import {
   onDisconnect
 } from './firebase.js';
 
-const IS_MOBILE = typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 820);
+const IS_MOBILE = typeof window !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (window.matchMedia('(hover: none) and (pointer: coarse)').matches && window.innerWidth <= 920));
 
 // ---------- Car Catalog ----------
 const CARS = [
@@ -480,10 +480,10 @@ scene.fog = new THREE.Fog('#0b0c10', 18, 42);
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.04, 80);
 camera.position.copy(targetCamPos);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: !IS_MOBILE, powerPreference: IS_MOBILE ? 'default' : 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_MOBILE ? 1.25 : 2));
-renderer.shadowMap.enabled = true;
+renderer.setPixelRatio(IS_MOBILE ? 1 : Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = !IS_MOBILE;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
 let shadowFrames = 90;
@@ -921,7 +921,7 @@ function fetchGlbBuffer(url, onProgress) {
       if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
       if (!onProgress || !res.body) {
         const buf = await res.arrayBuffer();
-        glbBufferCache.set(url, buf);
+        if (!IS_MOBILE) glbBufferCache.set(url, buf);
         return buf;
       }
       const total = Number(res.headers.get('content-length')) || 0;
@@ -938,7 +938,7 @@ function fetchGlbBuffer(url, onProgress) {
       const merged = new Uint8Array(loaded);
       let off = 0;
       for (const c of chunks) { merged.set(c, off); off += c.byteLength; }
-      glbBufferCache.set(url, merged.buffer);
+      if (!IS_MOBILE) glbBufferCache.set(url, merged.buffer);
       return merged.buffer;
     })
     .finally(() => glbFetchInflight.delete(url));
@@ -956,7 +956,7 @@ function loadGltfCached(url, onLoad, onProgress, onError) {
 }
 
 function prefetchOtherCars(currentId) {
-  if (carsPrefetched) return;
+  if (IS_MOBILE || carsPrefetched) return;
   carsPrefetched = true;
   CARS.filter((c) => c.available && c.model && c.id !== currentId).forEach((c, idx) => {
     setTimeout(() => { fetchGlbBuffer(c.model).catch(() => {}); }, 800 + idx * 1000);
@@ -1976,7 +1976,7 @@ function animate() {
   if (virtualSpeedKmh > 0.1 || state.launching || (state.throttle || 0) > 0.05) {
     shadowFrames = Math.max(shadowFrames, 12);
   }
-  if (!titleVisible && shadowFrames > 0) {
+  if (!IS_MOBILE && !titleVisible && shadowFrames > 0) {
     renderer.shadowMap.needsUpdate = true;
     shadowFrames--;
   }

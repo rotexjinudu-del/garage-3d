@@ -2,9 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 
-const IS_MOBILE =
-  typeof window !== 'undefined' &&
-  (window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 820);
+const IS_MOBILE = typeof window !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (window.matchMedia('(hover: none) and (pointer: coarse)').matches && window.innerWidth <= 920));
 
 const POLYHAVEN_PROPS = {
   toolChest: 'https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/metal_tool_chest/metal_tool_chest_1k.gltf',
@@ -567,12 +565,12 @@ export function buildGarage(scene, renderer) {
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorMap,
     roughnessMap: floorRough,
-    roughness: 0.34,
-    metalness: 0.18,
-    envMapIntensity: 0.95,
-    transparent: true,
-    opacity: IS_MOBILE ? 0.80 : 0.74,
-    depthWrite: false
+    roughness: IS_MOBILE ? 0.26 : 0.34,
+    metalness: IS_MOBILE ? 0.24 : 0.18,
+    envMapIntensity: IS_MOBILE ? 1.3 : 0.95,
+    transparent: !IS_MOBILE,
+    opacity: IS_MOBILE ? 1.0 : 0.74,
+    depthWrite: IS_MOBILE
   });
 
   const wallMat = new THREE.MeshStandardMaterial({
@@ -712,18 +710,20 @@ export function buildGarage(scene, renderer) {
   };
 
   // ---------- 1. Live Planar Reflection Floor + Epoxy Overlay + Dedicated Crisp Shadow Catcher ----------
-  const reflectRes = IS_MOBILE ? 384 : 768;
-  const reflector = new Reflector(new THREE.PlaneGeometry(W, D), {
-    clipBias: 0.003,
-    textureWidth: reflectRes,
-    textureHeight: reflectRes,
-    color: 0x626a7c,
-    multisample: 0
-  });
-  reflector.visible = false;
-  reflector.rotation.x = -Math.PI / 2;
-  reflector.position.y = 0.0;
-  group.add(reflector);
+  let reflector = null;
+  if (!IS_MOBILE) {
+    reflector = new Reflector(new THREE.PlaneGeometry(W, D), {
+      clipBias: 0.003,
+      textureWidth: 768,
+      textureHeight: 768,
+      color: 0x626a7c,
+      multisample: 0
+    });
+    reflector.visible = false;
+    reflector.rotation.x = -Math.PI / 2;
+    reflector.position.y = 0.0;
+    group.add(reflector);
+  }
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
   floor.rotation.x = -Math.PI / 2;
@@ -731,14 +731,16 @@ export function buildGarage(scene, renderer) {
   floor.receiveShadow = true;
   group.add(floor);
 
-  const shadowCatcher = new THREE.Mesh(
-    new THREE.PlaneGeometry(W, D),
-    new THREE.ShadowMaterial({ opacity: 0.50, depthWrite: false })
-  );
-  shadowCatcher.rotation.x = -Math.PI / 2;
-  shadowCatcher.position.y = 0.006;
-  shadowCatcher.receiveShadow = true;
-  group.add(shadowCatcher);
+  if (!IS_MOBILE) {
+    const shadowCatcher = new THREE.Mesh(
+      new THREE.PlaneGeometry(W, D),
+      new THREE.ShadowMaterial({ opacity: 0.50, depthWrite: false })
+    );
+    shadowCatcher.rotation.x = -Math.PI / 2;
+    shadowCatcher.position.y = 0.006;
+    shadowCatcher.receiveShadow = true;
+    group.add(shadowCatcher);
+  }
 
   // Bay markings, hazard corners, drain grate, tire tracks & oil smudges
   const bayW = 3.8;
@@ -822,7 +824,7 @@ export function buildGarage(scene, renderer) {
   const contactShadow = new THREE.Mesh(
     new THREE.PlaneGeometry(3.15, 5.75),
     new THREE.MeshBasicMaterial({
-      map: makeRadialTexture('rgba(0,0,0,0.62)', 'rgba(0,0,0,0)'),
+      map: makeRadialTexture(IS_MOBILE ? 'rgba(0,0,0,0.82)' : 'rgba(0,0,0,0.62)', 'rgba(0,0,0,0)'),
       transparent: true,
       depthWrite: false
     })
@@ -1449,7 +1451,7 @@ export function buildGarage(scene, renderer) {
 
   let propsStarted = false;
   function loadProps(cb) {
-    if (propsStarted) return;
+    if (IS_MOBILE || propsStarted) return;
     propsStarted = true;
     onPropDone = cb || null;
     setTimeout(() => {
@@ -1697,7 +1699,7 @@ export function buildGarage(scene, renderer) {
 
   let animT = 0;
   function update(dt, paused = false) {
-    reflector.visible = !paused;
+    if (reflector) reflector.visible = !paused;
     if (paused) return;
     animT += Math.min(0.05, dt || 0.016);
     const posArr = ffGeo.attributes.position.array;
