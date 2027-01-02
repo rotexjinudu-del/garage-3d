@@ -30,6 +30,50 @@ function makeRadialTexture(innerColor, outerColor, size = 256) {
   return new THREE.CanvasTexture(c);
 }
 
+// Crops empty black borders around a logo image so the artwork fills 100% of its slot
+function cropDarkBorders(img, threshold = 22) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return img;
+  const tmp = document.createElement('canvas');
+  tmp.width = iw;
+  tmp.height = ih;
+  const tctx = tmp.getContext('2d', { willReadFrequently: true });
+  tctx.drawImage(img, 0, 0);
+  const { data } = tctx.getImageData(0, 0, iw, ih);
+
+  let minX = iw;
+  let minY = ih;
+  let maxX = 0;
+  let maxY = 0;
+  for (let y = 0; y < ih; y += 2) {
+    for (let x = 0; x < iw; x += 2) {
+      const i = (y * iw + x) * 4;
+      if (data[i + 3] > 20 && Math.max(data[i], data[i + 1], data[i + 2]) > threshold) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX <= minX || maxY <= minY) return tmp;
+
+  const pad = Math.round(Math.max(maxX - minX, maxY - minY) * 0.045);
+  minX = Math.max(0, minX - pad);
+  minY = Math.max(0, minY - pad);
+  maxX = Math.min(iw - 1, maxX + pad);
+  maxY = Math.min(ih - 1, maxY + pad);
+
+  const cw = maxX - minX + 1;
+  const ch = maxY - minY + 1;
+  const out = document.createElement('canvas');
+  out.width = cw;
+  out.height = ch;
+  out.getContext('2d').drawImage(tmp, minX, minY, cw, ch, 0, 0, cw, ch);
+  return out;
+}
+
 function createFloorTextures(maxAnisotropy) {
   const size = 512;
 
@@ -64,14 +108,14 @@ function createFloorTextures(maxAnisotropy) {
   roughCanvas.width = size;
   roughCanvas.height = size;
   const rctx = roughCanvas.getContext('2d');
-  rctx.fillStyle = 'rgb(112,112,112)';
+  rctx.fillStyle = 'rgb(110,110,110)';
   rctx.fillRect(0, 0, size, size);
 
   for (let i = 0; i < 1600; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
     const rad = 6 + Math.random() * 22;
-    const v = 76 + Math.floor(Math.random() * 88);
+    const v = 74 + Math.floor(Math.random() * 88);
     rctx.fillStyle = `rgba(${v},${v},${v},0.16)`;
     rctx.beginPath();
     rctx.arc(x, y, rad, 0, Math.PI * 2);
@@ -141,6 +185,112 @@ function createWallTexture(maxAnisotropy) {
   return tex;
 }
 
+function createTireTreadTextures(maxAnisotropy) {
+  const w = 512;
+  const h = 256;
+  const diffC = document.createElement('canvas');
+  diffC.width = w;
+  diffC.height = h;
+  const dctx = diffC.getContext('2d');
+
+  const bumpC = document.createElement('canvas');
+  bumpC.width = w;
+  bumpC.height = h;
+  const bctx = bumpC.getContext('2d');
+
+  // Deep vulcanized rubber base
+  dctx.fillStyle = '#15161a';
+  dctx.fillRect(0, 0, w, h);
+  bctx.fillStyle = '#c8c8c8';
+  bctx.fillRect(0, 0, w, h);
+
+  // Subtle rubber micro-grain
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.random() * w;
+    const y = Math.random() * h;
+    const v = 16 + Math.floor(Math.random() * 14);
+    dctx.fillStyle = `rgb(${v},${v},${v + 2})`;
+    dctx.fillRect(x, y, 2, 2);
+  }
+
+  // 4 deep circumferential rain channels across the tread center (y = 58..198)
+  const channels = [84, 114, 142, 172];
+  channels.forEach((cy) => {
+    dctx.fillStyle = '#07080a';
+    dctx.fillRect(0, cy - 5, w, 10);
+    bctx.fillStyle = '#121212';
+    bctx.fillRect(0, cy - 5, w, 10);
+  });
+
+  // Directional motorsport shoulder & center sipes
+  dctx.strokeStyle = '#08090c';
+  dctx.lineWidth = 4;
+  bctx.strokeStyle = '#181818';
+  bctx.lineWidth = 5;
+  for (let x = -32; x < w + 32; x += 22) {
+    // Left shoulder chevrons
+    dctx.beginPath();
+    dctx.moveTo(x, 48);
+    dctx.lineTo(x + 14, 82);
+    dctx.stroke();
+    bctx.beginPath();
+    bctx.moveTo(x, 48);
+    bctx.lineTo(x + 14, 82);
+    bctx.stroke();
+
+    // Right shoulder chevrons
+    dctx.beginPath();
+    dctx.moveTo(x, 208);
+    dctx.lineTo(x + 14, 174);
+    dctx.stroke();
+    bctx.beginPath();
+    bctx.moveTo(x, 208);
+    bctx.lineTo(x + 14, 174);
+    bctx.stroke();
+
+    // Inner diagonal traction cuts
+    dctx.beginPath();
+    dctx.moveTo(x + 4, 88);
+    dctx.lineTo(x + 14, 110);
+    dctx.moveTo(x + 4, 168);
+    dctx.lineTo(x + 14, 146);
+    dctx.stroke();
+    bctx.beginPath();
+    bctx.moveTo(x + 4, 88);
+    bctx.lineTo(x + 14, 110);
+    bctx.moveTo(x + 4, 168);
+    bctx.lineTo(x + 14, 146);
+    bctx.stroke();
+  }
+
+  // Sidewall molding ribs + subtle motorsport sidewall lettering
+  [22, 234].forEach((sy) => {
+    dctx.fillStyle = '#1f2128';
+    dctx.fillRect(0, sy - 3, w, 6);
+    bctx.fillStyle = '#ffffff';
+    bctx.fillRect(0, sy - 2, w, 4);
+  });
+  dctx.fillStyle = 'rgba(185, 192, 204, 0.42)';
+  dctx.font = 'bold 11px monospace';
+  dctx.fillText('MAHD SPORT CUP 2   •   325/30 ZR21   •   OUTSIDE', 34, 34);
+  dctx.fillText('MAHD SPORT CUP 2   •   325/30 ZR21   •   OUTSIDE', 34, 228);
+
+  const map = new THREE.CanvasTexture(diffC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.repeat.set(3, 1);
+  map.anisotropy = maxAnisotropy;
+
+  const bumpMap = new THREE.CanvasTexture(bumpC);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.ClampToEdgeWrapping;
+  bumpMap.repeat.set(3, 1);
+  bumpMap.anisotropy = maxAnisotropy;
+
+  return { map, bumpMap };
+}
+
 function createPegboardTexture(maxAnisotropy) {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -166,40 +316,57 @@ function createPegboardTexture(maxAnisotropy) {
 
 function createShopSignTexture(maxAnisotropy) {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 160;
+  c.width = 1024;
+  c.height = 320;
   const ctx = c.getContext('2d');
 
   const drawSignBase = () => {
-    ctx.fillStyle = '#101218';
-    ctx.fillRect(0, 0, 512, 160);
+    const bg = ctx.createLinearGradient(0, 0, 1024, 320);
+    bg.addColorStop(0, '#0c0e13');
+    bg.addColorStop(0.5, '#13161e');
+    bg.addColorStop(1, '#0b0d12');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1024, 320);
 
-    for (let y = 0; y < 160; y += 2) {
-      ctx.fillStyle = 'rgba(255,255,255,0.025)';
-      ctx.fillRect(0, y, 512, 1);
+    for (let y = 0; y < 320; y += 3) {
+      ctx.fillStyle = 'rgba(255,255,255,0.022)';
+      ctx.fillRect(0, y, 1024, 1);
     }
 
-    ctx.strokeStyle = '#383d4a';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(5, 5, 502, 150);
+    ctx.strokeStyle = '#383f4d';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, 1008, 304);
 
-    ctx.fillStyle = '#c81e3a';
-    ctx.fillRect(20, 24, 10, 112);
+    // Warm gold + emerald maHd accent bar
+    const barGrad = ctx.createLinearGradient(0, 38, 0, 282);
+    barGrad.addColorStop(0, '#e8c468');
+    barGrad.addColorStop(1, '#38f2c8');
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(36, 42, 16, 236);
+
+    // Vertical divider between big maHd logo and Bay text
+    ctx.fillStyle = 'rgba(232, 196, 104, 0.28)';
+    ctx.fillRect(468, 56, 3, 208);
+
+    ctx.fillStyle = '#f4f4f5';
+    ctx.font = '800 58px system-ui, -apple-system, sans-serif';
+    ctx.fillText('GARAGE LAB', 506, 134);
 
     ctx.fillStyle = '#38f2c8';
-    ctx.font = '700 26px system-ui, -apple-system, sans-serif';
-    ctx.fillText('GARAGE LAB', 228, 72);
+    ctx.font = '700 28px monospace';
+    ctx.fillText('BAY 01 // TUNER STUDIO', 508, 190);
 
     ctx.fillStyle = '#9ca3af';
-    ctx.font = '600 15px monospace';
-    ctx.fillText('BAY 01  •  TUNING, PARTS & DIAGNOSTICS', 46, 128);
+    ctx.font = '600 22px monospace';
+    ctx.fillText('PERFORMANCE  •  PARTS  •  DIAGNOSTICS', 508, 240);
 
+    // Corner hex bolts
     ctx.fillStyle = '#6b7280';
     [
-      [16, 16], [496, 16], [16, 144], [496, 144]
+      [26, 26], [998, 26], [26, 294], [998, 294]
     ].forEach(([rx, ry]) => {
       ctx.beginPath();
-      ctx.arc(rx, ry, 4, 0, Math.PI * 2);
+      ctx.arc(rx, ry, 7, 0, Math.PI * 2);
       ctx.fill();
     });
   };
@@ -213,21 +380,20 @@ function createShopSignTexture(maxAnisotropy) {
   const logoImg = new Image();
   logoImg.crossOrigin = 'anonymous';
   logoImg.onload = () => {
+    const cropped = cropDarkBorders(logoImg, 22);
     drawSignBase();
-    const maxW = 168;
-    const maxH = 74;
-    const ratio = Math.min(maxW / (logoImg.width || 1), maxH / (logoImg.height || 1));
-    const dw = Math.round((logoImg.width || 1) * ratio);
-    const dh = Math.round((logoImg.height || 1) * ratio);
-    const dx = 44 + Math.round((maxW - dw) * 0.5);
-    const dy = 22 + Math.round((maxH - dh) * 0.5);
+
+    const maxW = 370;
+    const maxH = 216;
+    const ratio = Math.min(maxW / (cropped.width || 1), maxH / (cropped.height || 1));
+    const dw = Math.round((cropped.width || 1) * ratio);
+    const dh = Math.round((cropped.height || 1) * ratio);
+    const dx = 76 + Math.round((maxW - dw) * 0.5);
+    const dy = 52 + Math.round((maxH - dh) * 0.5);
 
     ctx.save();
-    // Knock out black box automatically if logo is a non-transparent JPEG
-    if (/\.jpe?g$/i.test('/mahd-logo.jpg')) {
-      ctx.globalCompositeOperation = 'screen';
-    }
-    ctx.drawImage(logoImg, dx, dy, dw, dh);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.drawImage(cropped, dx, dy, dw, dh);
     ctx.restore();
     tex.needsUpdate = true;
   };
@@ -235,6 +401,7 @@ function createShopSignTexture(maxAnisotropy) {
 
   return tex;
 }
+
 function createDrumLabelTexture(maxAnisotropy) {
   const c = document.createElement('canvas');
   c.width = 512;
@@ -278,7 +445,7 @@ function createObdScreenTexture() {
   const metrics = [
     { label: 'OIL TEMP', val: '92°C', pct: 0.74, col: '#38f2c8' },
     { label: 'AFR RATIO', val: '12.8', pct: 0.82, col: '#38bdf8' },
-    { label: 'BOOST', val: '1.45 BAR', pct: 0.68, col: '#f59e0b' },
+    { label: 'BOOST', val: '1.45 BAR', pct: 0.68, col: '#e8c468' },
     { label: 'BATTERY', val: '14.2V', pct: 0.91, col: '#22c55e' }
   ];
   metrics.forEach((m, i) => {
@@ -394,9 +561,9 @@ export function buildGarage(scene, renderer) {
   const maxAniso = Math.min(IS_MOBILE ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
   const { map: floorMap, roughnessMap: floorRough } = createFloorTextures(maxAniso);
   const wallTex = createWallTexture(maxAniso);
+  const { map: tireMap, bumpMap: tireBump } = createTireTreadTextures(maxAniso);
 
   // ---------- Core Shared PBR Materials ----------
-  // Translucent sealed epoxy floor over live planar Reflector for ray-traced floor reflections
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorMap,
     roughnessMap: floorRough,
@@ -404,7 +571,7 @@ export function buildGarage(scene, renderer) {
     metalness: 0.18,
     envMapIntensity: 0.95,
     transparent: true,
-    opacity: IS_MOBILE ? 0.80 : 0.75,
+    opacity: IS_MOBILE ? 0.80 : 0.74,
     depthWrite: false
   });
 
@@ -431,9 +598,9 @@ export function buildGarage(scene, renderer) {
 
   const gunmetalMat = new THREE.MeshStandardMaterial({
     color: '#252932',
-    roughness: 0.46,
-    metalness: 0.68,
-    envMapIntensity: 0.8
+    roughness: 0.44,
+    metalness: 0.70,
+    envMapIntensity: 0.85
   });
 
   const brushedMetalMat = new THREE.MeshStandardMaterial({
@@ -443,22 +610,61 @@ export function buildGarage(scene, renderer) {
   });
 
   const chromeMat = new THREE.MeshStandardMaterial({
-    color: '#d4d8e2',
-    roughness: 0.16,
+    color: '#d8dce6',
+    roughness: 0.15,
     metalness: 0.96
   });
 
   const crimsonToolMat = new THREE.MeshStandardMaterial({
-    color: '#9e1929',
-    roughness: 0.30,
-    metalness: 0.46,
+    color: '#a3192a',
+    roughness: 0.28,
+    metalness: 0.48,
     envMapIntensity: 0.85
+  });
+
+  const cobaltToolMat = new THREE.MeshStandardMaterial({
+    color: '#1e4ea8',
+    roughness: 0.36,
+    metalness: 0.34
+  });
+
+  const bronzeMat = new THREE.MeshStandardMaterial({
+    color: '#91704c',
+    roughness: 0.28,
+    metalness: 0.86
+  });
+
+  const hazardYellowMat = new THREE.MeshStandardMaterial({
+    color: '#d9a11e',
+    roughness: 0.42,
+    metalness: 0.18
   });
 
   const rubberMat = new THREE.MeshStandardMaterial({
     color: '#141519',
-    roughness: 0.88,
+    roughness: 0.86,
     metalness: 0.04
+  });
+
+  const tireMat = new THREE.MeshStandardMaterial({
+    map: tireMap,
+    bumpMap: tireBump,
+    bumpScale: 0.018,
+    roughness: 0.82,
+    metalness: 0.06,
+    envMapIntensity: 0.45
+  });
+
+  const ragMat = new THREE.MeshStandardMaterial({
+    color: '#7d2028',
+    roughness: 0.95,
+    metalness: 0.0
+  });
+
+  const paperMat = new THREE.MeshStandardMaterial({
+    color: '#e5e7eb',
+    roughness: 0.92,
+    metalness: 0.0
   });
 
   const slatMat = new THREE.MeshStandardMaterial({
@@ -521,7 +727,6 @@ export function buildGarage(scene, renderer) {
   floor.receiveShadow = true;
   group.add(floor);
 
-  // Crisp real-time directional shadow catcher over the reflective epoxy
   const shadowCatcher = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
     new THREE.ShadowMaterial({ opacity: 0.50, depthWrite: false })
@@ -610,7 +815,6 @@ export function buildGarage(scene, renderer) {
     group.add(stain);
   });
 
-  // Soft chassis ambient occlusion shadow (complements the real directional car shadow)
   const contactShadow = new THREE.Mesh(
     new THREE.PlaneGeometry(3.15, 5.75),
     new THREE.MeshBasicMaterial({
@@ -689,7 +893,7 @@ export function buildGarage(scene, renderer) {
     addBox(group, 0.09, doorH, 0.1, darkSteelMat, -doorW / 2 + (c / 4) * doorW, doorH / 2, doorZ - 0.02);
   }
 
-  // ---------- 4. Rear Feature Wall, Workbench, Pegboard & Industrial Shelving (-Z) ----------
+  // ---------- 4. Rear Feature Wall, PACKED Mechanic Workbench & Full Tool Pegboard (-Z) ----------
   const backZ = -D / 2;
   const slatSpan = 7.8;
   for (let i = 0; i < 34; i++) {
@@ -701,7 +905,7 @@ export function buildGarage(scene, renderer) {
   // Matte-black steel workbench with brushed stainless top
   const benchW = 5.6;
   const benchH = 0.92;
-  const benchD = 0.72;
+  const benchD = 0.76;
   const benchTopY = benchH + 0.055;
   const benchZ = backZ + benchD / 2 + 0.05;
   addBox(group, benchW, benchH, benchD, darkSteelMat, 0, benchH / 2, benchZ, 0, 0, 0, true);
@@ -709,15 +913,15 @@ export function buildGarage(scene, renderer) {
 
   for (let d = 0; d < 4; d++) {
     const dx = -benchW / 2 + 0.7 + d * (benchW / 4);
-    [0.34, 0.64].forEach((dy) => {
-      addBox(group, 0.55, 0.026, 0.03, brushedMetalMat, dx, dy, backZ + benchD + 0.08);
+    [0.24, 0.48, 0.72].forEach((dy) => {
+      addBox(group, 0.58, 0.026, 0.03, chromeMat, dx, dy, backZ + benchD + 0.08);
     });
   }
 
   // Backlit Steel Pegboard above Workbench
-  const pegW = 5.2;
-  const pegH = 1.12;
-  const pegY = 1.66;
+  const pegW = 5.3;
+  const pegH = 1.18;
+  const pegY = 1.68;
   const pegZ = backZ + 0.14;
   const pegboardMat = new THREE.MeshStandardMaterial({
     map: createPegboardTexture(maxAniso),
@@ -729,19 +933,330 @@ export function buildGarage(scene, renderer) {
   addBox(group, pegW + 0.08, 0.04, 0.24, darkSteelMat, 0, pegY + pegH / 2 + 0.04, pegZ + 0.11);
   addBox(group, pegW - 0.2, 0.02, 0.03, ledWarmMat, 0, pegY + pegH / 2 + 0.012, pegZ + 0.16);
 
-  // Wall-mounted Brushed Metal Shop Plaque ("maHd GARAGE LAB")
+  // --- PACKED PEGBOARD TOOLS (Wrenches, Screwdrivers, Ratchets, Pliers, Hammers, Hacksaw, Belts) ---
+  const toolZ = pegZ + 0.055;
+  // 12 graduated chrome combination wrenches (left section)
+  for (let i = 0; i < 12; i++) {
+    const wx = -2.42 + i * 0.125;
+    const len = 0.18 + i * 0.024;
+    addBox(group, 0.020, len, 0.009, chromeMat, wx, pegY + 0.24 - len * 0.34, toolZ);
+    const boxEnd = new THREE.Mesh(new THREE.TorusGeometry(0.018 + i * 0.0014, 0.006, 6, 10), chromeMat);
+    boxEnd.position.set(wx, pegY + 0.24 + len * 0.17, toolZ);
+    group.add(boxEnd);
+    const openEnd = new THREE.Mesh(new THREE.TorusGeometry(0.017 + i * 0.0012, 0.006, 6, 10, Math.PI * 1.4), chromeMat);
+    openEnd.position.set(wx, pegY + 0.24 - len * 0.84, toolZ);
+    openEnd.rotation.z = Math.PI * 0.8;
+    group.add(openEnd);
+  }
+  // 8 Color-coded Screwdrivers (crimson & cobalt grips + chrome shafts)
+  for (let i = 0; i < 8; i++) {
+    const sx = -0.80 + i * 0.105;
+    const hMat = i % 2 === 0 ? crimsonToolMat : cobaltToolMat;
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.014, 0.11, 8), hMat);
+    handle.position.set(sx, pegY + 0.28, toolZ);
+    group.add(handle);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.18 + (i % 3) * 0.03, 6), chromeMat);
+    shaft.position.set(sx, pegY + 0.12, toolZ);
+    group.add(shaft);
+  }
+  // 3 Ratchets + Breaker Bar + Torque Wrench (center-right)
+  [
+    { y: pegY + 0.30, len: 0.68, grip: rubberMat },
+    { y: pegY + 0.14, len: 0.50, grip: crimsonToolMat },
+    { y: pegY - 0.01, len: 0.38, grip: cobaltToolMat },
+    { y: pegY - 0.15, len: 0.28, grip: crimsonToolMat }
+  ].forEach((r) => {
+    addBox(group, r.len, 0.024, 0.022, chromeMat, 0.56 - (0.68 - r.len) * 0.5, r.y, toolZ);
+    addBox(group, 0.14, 0.034, 0.030, r.grip, 0.24, r.y, toolZ);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.026, 10), chromeMat);
+    head.rotation.x = Math.PI / 2;
+    head.position.set(0.56 - (0.68 - r.len) * 0.5 + r.len * 0.5, r.y, toolZ);
+    group.add(head);
+  });
+  // 3 Pliers / Cutters hanging vertically
+  for (let i = 0; i < 3; i++) {
+    const px = 1.18 + i * 0.16;
+    const pMat = i === 1 ? hazardYellowMat : crimsonToolMat;
+    addBox(group, 0.016, 0.16, 0.012, pMat, px - 0.024, pegY + 0.04, toolZ, 0, 0, -0.16);
+    addBox(group, 0.016, 0.16, 0.012, pMat, px + 0.024, pegY + 0.04, toolZ, 0, 0, 0.16);
+    addBox(group, 0.032, 0.09, 0.014, gunmetalMat, px, pegY + 0.16, toolZ);
+  }
+  // Dead-blow Mallet, Ball-peen Hammer & Hacksaw
+  addBox(group, 0.026, 0.34, 0.022, slatMat, 1.72, pegY + 0.08, toolZ);
+  addBox(group, 0.15, 0.078, 0.072, rubberMat, 1.72, pegY + 0.25, toolZ);
+  addBox(group, 0.024, 0.30, 0.020, slatMat, 1.98, pegY + 0.08, toolZ);
+  addBox(group, 0.11, 0.046, 0.042, gunmetalMat, 1.98, pegY + 0.23, toolZ);
+  // Hacksaw frame + blade
+  addBox(group, 0.38, 0.016, 0.012, cobaltToolMat, 1.88, pegY - 0.22, toolZ);
+  addBox(group, 0.016, 0.11, 0.012, cobaltToolMat, 1.70, pegY - 0.27, toolZ);
+  addBox(group, 0.016, 0.11, 0.012, cobaltToolMat, 2.06, pegY - 0.27, toolZ);
+  addBox(group, 0.36, 0.012, 0.005, chromeMat, 1.88, pegY - 0.32, toolZ);
+  // Hanging timing belt + spare pulley
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.015, 6, 18), rubberMat);
+  belt.scale.set(0.68, 1.38, 1);
+  belt.position.set(2.36, pegY + 0.08, toolZ);
+  group.add(belt);
+
+  // --- PACKED WORKBENCH SURFACE PROPS (Left-to-Right across all 5.6m) ---
+  // 1. Cast-iron Bench Vise bolted to front-left corner
+  const viseG = new THREE.Group();
+  viseG.position.set(-2.38, benchTopY, benchZ + 0.20);
+  addBox(viseG, 0.24, 0.04, 0.28, cobaltToolMat, 0, 0.02, 0);
+  addBox(viseG, 0.18, 0.17, 0.11, cobaltToolMat, 0, 0.12, -0.06);
+  addBox(viseG, 0.18, 0.17, 0.09, cobaltToolMat, 0, 0.12, 0.09);
+  addBox(viseG, 0.19, 0.04, 0.022, brushedMetalMat, 0, 0.19, -0.01);
+  addBox(viseG, 0.19, 0.04, 0.022, brushedMetalMat, 0, 0.19, 0.05);
+  const viseBar = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.28, 8), chromeMat);
+  viseBar.rotation.z = Math.PI / 2;
+  viseBar.position.set(0, 0.09, 0.17);
+  viseG.add(viseBar);
+  group.add(viseG);
+
+  // 2. Instanced 28-piece Chrome Socket Set Rails (1 draw call!)
+  addBox(group, 0.64, 0.022, 0.24, crimsonToolMat, -1.78, benchTopY + 0.011, benchZ + 0.08);
+  const sockGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.052, 10);
+  const sockInst = new THREE.InstancedMesh(sockGeo, chromeMat, 28);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < 28; i++) {
+    const row = i < 14 ? 0 : 1;
+    const col = i % 14;
+    const sc = 0.62 + (col / 13) * 0.65;
+    dummy.position.set(
+      -2.05 + col * 0.042,
+      benchTopY + 0.022 + 0.026 * (row === 0 ? 1.25 : 0.85),
+      benchZ + (row === 0 ? 0.02 : 0.13)
+    );
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(sc, row === 0 ? 1.25 : 0.85, sc);
+    dummy.updateMatrix();
+    sockInst.setMatrixAt(i, dummy.matrix);
+  }
+  sockInst.instanceMatrix.needsUpdate = true;
+  group.add(sockInst);
+
+  // 3. Drilled Brake Rotor + Crimson 6-Piston Caliper on Shop Rag
+  const brakeG = new THREE.Group();
+  brakeG.position.set(-0.98, benchTopY, benchZ + 0.04);
+  addBox(brakeG, 0.48, 0.008, 0.40, ragMat, 0, 0.004, 0, 0, 0.10, 0);
+  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.028, 24), chromeMat);
+  rotor.position.set(-0.04, 0.022, 0);
+  brakeG.add(rotor);
+  const rotorHat = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.102, 0.054, 18), gunmetalMat);
+  rotorHat.position.set(-0.04, 0.034, 0);
+  brakeG.add(rotorHat);
+  const caliper = new THREE.Mesh(new THREE.TorusGeometry(0.168, 0.044, 8, 12, Math.PI * 0.48), crimsonToolMat);
+  caliper.rotation.x = Math.PI / 2;
+  caliper.rotation.z = -0.35;
+  caliper.position.set(-0.04, 0.036, 0);
+  brakeG.add(caliper);
+  group.add(brakeG);
+
+  // 4. Spare Twin-Scroll Turbocharger + Intake Filter Cone
+  const turboG = new THREE.Group();
+  turboG.position.set(-0.14, benchTopY, benchZ - 0.04);
+  turboG.rotation.y = -0.28;
+  const compHousing = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.048, 10, 18), chromeMat);
+  compHousing.position.set(-0.06, 0.14, 0);
+  turboG.add(compHousing);
+  const turboCore = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.13, 12), gunmetalMat);
+  turboCore.rotation.z = Math.PI / 2;
+  turboCore.position.set(0.01, 0.14, 0);
+  turboG.add(turboCore);
+  const exhHousing = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.040, 10, 14), bronzeMat);
+  exhHousing.position.set(0.08, 0.14, 0);
+  turboG.add(exhHousing);
+  const intakeCone = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.062, 0.12, 12), crimsonToolMat);
+  intakeCone.rotation.z = Math.PI / 2;
+  intakeCone.position.set(-0.155, 0.14, 0);
+  turboG.add(intakeCone);
+  addBox(turboG, 0.18, 0.032, 0.15, darkSteelMat, 0.01, 0.016, 0);
+  group.add(turboG);
+
+  // 5. Cordless Impact Gun + Battery Dock + Digital Multimeter + Shop Paper Towels
+  const impBench = new THREE.Group();
+  impBench.position.set(0.46, benchTopY + 0.042, benchZ + 0.12);
+  impBench.rotation.y = 0.55;
+  impBench.rotation.z = Math.PI / 2;
+  addBox(impBench, 0.065, 0.15, 0.068, crimsonToolMat, 0, 0.10, 0);
+  addBox(impBench, 0.046, 0.14, 0.046, rubberMat, 0, 0.02, -0.055, 0.3, 0, 0);
+  addBox(impBench, 0.072, 0.055, 0.105, darkSteelMat, 0, -0.06, -0.075);
+  const impAnvil = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.075, 10), chromeMat);
+  impAnvil.position.set(0, 0.20, 0);
+  impBench.add(impAnvil);
+  group.add(impBench);
+
+  // Digital Multimeter (yellow protective holster + glowing cyan readout)
+  const mmG = new THREE.Group();
+  mmG.position.set(0.88, benchTopY, benchZ + 0.14);
+  mmG.rotation.y = -0.32;
+  addBox(mmG, 0.11, 0.036, 0.19, hazardYellowMat, 0, 0.018, 0);
+  addBox(mmG, 0.085, 0.01, 0.055, new THREE.MeshBasicMaterial({ color: '#38f2c8' }), 0, 0.035, -0.045);
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.014, 12), darkSteelMat);
+  dial.position.set(0, 0.038, 0.022);
+  mmG.add(dial);
+  group.add(mmG);
+
+  // Oil Filter + Magnetic Parts Tray + Shop Paper Towel Roll
+  const filterBench = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.125, 14), cobaltToolMat);
+  filterBench.position.set(1.18, benchTopY + 0.062, benchZ - 0.12);
+  group.add(filterBench);
+  const magTray = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 0.028, 16), chromeMat);
+  magTray.position.set(1.18, benchTopY + 0.014, benchZ + 0.14);
+  group.add(magTray);
+  const towelRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.26, 16), paperMat);
+  towelRoll.position.set(2.44, benchTopY + 0.13, benchZ - 0.10);
+  group.add(towelRoll);
+
+  // Benchtop Motor Oil Bottles (10W-60 gold & synthetic black)
+  [
+    { x: -1.42, z: benchZ - 0.16, col: '#d97706', rot: 0.18 },
+    { x: -1.24, z: benchZ - 0.18, col: '#18181b', rot: -0.14 },
+    { x: 0.86, z: benchZ - 0.16, col: '#b91c1c', rot: 0.22 }
+  ].forEach((b) => {
+    const bMat = new THREE.MeshStandardMaterial({ color: b.col, roughness: 0.34, metalness: 0.10 });
+    addBox(group, 0.13, 0.24, 0.085, bMat, b.x, benchTopY + 0.12, b.z, 0, b.rot, 0);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.032, 8), darkSteelMat);
+    cap.position.set(b.x + 0.025, benchTopY + 0.255, b.z);
+    group.add(cap);
+  });
+
+  // Wall-mounted Brushed Metal Shop Plaque (Big Auto-Cropped maHd Logo)
   const signMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(2.5, 0.78, 0.04),
+    new THREE.BoxGeometry(2.85, 0.89, 0.04),
     new THREE.MeshStandardMaterial({
       map: createShopSignTexture(maxAniso),
-      roughness: 0.36,
-      metalness: 0.62
+      roughness: 0.34,
+      metalness: 0.58
     })
   );
-  signMesh.position.set(-5.75, 2.75, backZ + 0.06);
+  signMesh.position.set(-5.65, 2.72, backZ + 0.06);
   group.add(signMesh);
 
-  // Heavy-Duty 4-Tier Industrial Shelving Rack (Back-Right) — hosts real Poly Haven oil/spray props
+  // ---------- 5. Realistic Sculpted Motorsport Tyres & Forged Multi-Spoke Wheels ----------
+  // Realistic flat-tread curved-shoulder supercar tyre profile (0.68m diameter, 0.30m wide)
+  const tyreHalfW = 0.152;
+  const tyreOuterR = 0.342;
+  const tyreRimR = 0.238;
+  const tyreProfile = [
+    new THREE.Vector2(tyreRimR, -tyreHalfW * 0.86),
+    new THREE.Vector2(tyreRimR + 0.018, -tyreHalfW * 0.96),
+    new THREE.Vector2(tyreOuterR - 0.032, -tyreHalfW),
+    new THREE.Vector2(tyreOuterR - 0.008, -tyreHalfW * 0.90),
+    new THREE.Vector2(tyreOuterR, -tyreHalfW * 0.68),
+    new THREE.Vector2(tyreOuterR, tyreHalfW * 0.68),
+    new THREE.Vector2(tyreOuterR - 0.008, tyreHalfW * 0.90),
+    new THREE.Vector2(tyreOuterR - 0.032, tyreHalfW),
+    new THREE.Vector2(tyreRimR + 0.018, tyreHalfW * 0.96),
+    new THREE.Vector2(tyreRimR, tyreHalfW * 0.86)
+  ];
+  const sharedTyreGeo = new THREE.LatheGeometry(tyreProfile, IS_MOBILE ? 24 : 36);
+  const sharedBarrelGeo = new THREE.CylinderGeometry(tyreRimR + 0.004, tyreRimR + 0.004, tyreHalfW * 1.72, IS_MOBILE ? 20 : 28, 1, true);
+  const sharedRimLipGeo = new THREE.TorusGeometry(tyreRimR, 0.012, 8, IS_MOBILE ? 20 : 28);
+  const sharedHubGeo = new THREE.CylinderGeometry(0.056, 0.062, 0.09, 14);
+  const sharedRotorGeo = new THREE.CylinderGeometry(0.185, 0.185, 0.022, 20);
+
+  function createRealisticTyre(rimMat = null) {
+    const g = new THREE.Group();
+    const carcass = new THREE.Mesh(sharedTyreGeo, tireMat);
+    carcass.castShadow = !IS_MOBILE;
+    carcass.receiveShadow = true;
+    g.add(carcass);
+
+    if (rimMat) {
+      const barrel = new THREE.Mesh(sharedBarrelGeo, darkSteelMat);
+      g.add(barrel);
+
+      [tyreHalfW * 0.82, -tyreHalfW * 0.82].forEach((ly) => {
+        const lip = new THREE.Mesh(sharedRimLipGeo, rimMat);
+        lip.rotation.x = Math.PI / 2;
+        lip.position.y = ly;
+        g.add(lip);
+      });
+
+      const hub = new THREE.Mesh(sharedHubGeo, rimMat);
+      hub.position.y = 0.04;
+      g.add(hub);
+
+      // Center-lock anodized nut
+      const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.035, 6), crimsonToolMat);
+      nut.position.y = 0.095;
+      g.add(nut);
+
+      // Subtle inner brake disc shadow
+      const disc = new THREE.Mesh(sharedRotorGeo, brushedMetalMat);
+      disc.position.y = -0.025;
+      g.add(disc);
+
+      // 5 twin-Y concave forged spokes
+      for (let i = 0; i < 5; i++) {
+        const baseA = (i / 5) * Math.PI * 2;
+        [-0.14, 0.14].forEach((off) => {
+          const a = baseA + off;
+          const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.022, tyreRimR - 0.045), rimMat);
+          const midR = (tyreRimR + 0.045) * 0.5;
+          spoke.position.set(Math.sin(a) * midR, 0.068, Math.cos(a) * midR);
+          spoke.rotation.y = a;
+          spoke.rotation.x = -0.14; // Concave forged profile
+          g.add(spoke);
+        });
+      }
+    }
+    return g;
+  }
+
+  const leftX = -W / 2;
+  const rightX = W / 2;
+
+  // Left Wall Heavy-Duty Steel Tire Rack (holding 5 upright wide motorsport tyres!)
+  const tireRackG = new THREE.Group();
+  tireRackG.position.set(leftX + 0.44, 1.56, -4.15);
+  addBox(tireRackG, 0.68, 0.048, 2.38, darkSteelMat, 0, 0, 0);
+  addBox(tireRackG, 0.055, 0.055, 2.38, crimsonToolMat, 0.30, 0.022, 0);
+  [-1.14, 1.14].forEach((bz) => {
+    addBox(tireRackG, 0.72, 0.58, 0.055, darkSteelMat, -0.02, -0.28, bz);
+  });
+  for (let i = 0; i < 5; i++) {
+    const t = createRealisticTyre(i === 0 || i === 4 ? bronzeMat : i === 2 ? chromeMat : null);
+    // Lathe axis is Y -> rotate X by 90° so tyre stands upright facing along Z
+    t.rotation.x = Math.PI / 2;
+    t.position.set(0.04, tyreOuterR + 0.02, -0.78 + i * 0.39);
+    tireRackG.add(t);
+  }
+  group.add(tireRackG);
+
+  // Left Floor Tire Stack (3 wide stacked tyres + 1 leaning upright with forged bronze wheel)
+  for (let i = 0; i < 3; i++) {
+    const t = createRealisticTyre(i === 2 ? bronzeMat : null);
+    t.position.set(leftX + 0.86, tyreHalfW + i * (tyreHalfW * 2.01), -4.55);
+    t.rotation.y = i * 0.55;
+    group.add(t);
+  }
+  const leanLeft = createRealisticTyre(chromeMat);
+  leanLeft.position.set(leftX + 0.76, tyreOuterR, -3.45);
+  leanLeft.rotation.set(0, 0.28, Math.PI / 2 - 0.14);
+  group.add(leanLeft);
+
+  // Right Bay Tire Stack (3 wide stacked tyres + 1 leaning upright forged wheel — visible in Hero & Side!)
+  for (let i = 0; i < 3; i++) {
+    const t = createRealisticTyre(i === 2 ? chromeMat : null);
+    t.position.set(rightX - 0.86, tyreHalfW + i * (tyreHalfW * 2.01), 0.75);
+    t.rotation.y = i * 0.65;
+    group.add(t);
+  }
+  const leanRight = createRealisticTyre(gunmetalMat);
+  leanRight.position.set(rightX - 0.82, tyreOuterR, 1.72);
+  leanRight.rotation.set(0, -0.35, -Math.PI / 2 + 0.14);
+  group.add(leanRight);
+
+  // Front-Left Door Flank Tire Stack (visible in Rear camera view!)
+  for (let i = 0; i < 2; i++) {
+    const t = createRealisticTyre(i === 1 ? bronzeMat : null);
+    t.position.set(-5.85, tyreHalfW + i * (tyreHalfW * 2.01), D / 2 - 0.85);
+    t.rotation.y = i * 0.4;
+    group.add(t);
+  }
+
+  // ---------- 6. Industrial Oil Rack, 55-Gal Drum, OBD Cart, Floor Jack & Catch Pan ----------
   const rackG = new THREE.Group();
   const rackW = 2.48;
   const rackH = 2.24;
@@ -757,14 +1272,13 @@ export function buildGarage(scene, renderer) {
     addBox(rackG, 0.05, rackH, 0.05, darkSteelMat, ux, rackH / 2, uz);
   });
 
-  const shelfYs = [0.22, 0.84, 1.46, 2.04];
-  shelfYs.forEach((sy) => {
+  [0.22, 0.84, 1.46, 2.04].forEach((sy) => {
     addBox(rackG, rackW, 0.04, rackD, gunmetalMat, 0, sy, 0);
     addBox(rackG, rackW + 0.02, 0.055, 0.025, crimsonToolMat, 0, sy, rackD / 2 + 0.005);
   });
   group.add(rackG);
 
-  // 55-Gallon Matte-Black Racing Oil Drum + Chrome Rotary Pump (Back-Right Corner)
+  // 55-Gallon Matte-Black Racing Oil Drum + Chrome Rotary Pump
   const drumG = new THREE.Group();
   drumG.position.set(7.62, 0, backZ + 0.82);
   const drumMat = new THREE.MeshStandardMaterial({
@@ -796,8 +1310,7 @@ export function buildGarage(scene, renderer) {
   drumG.add(pumpSpout);
   group.add(drumG);
 
-  // Glowing OBD-II Diagnostic Cart (Left Bay, Front-Side)
-  const leftX = -W / 2;
+  // Glowing OBD-II Diagnostic Cart
   const obdG = new THREE.Group();
   obdG.position.set(leftX + 1.18, 0, 3.65);
   obdG.rotation.y = 1.05;
@@ -814,7 +1327,7 @@ export function buildGarage(scene, renderer) {
   obdG.add(screenMesh);
   group.add(obdG);
 
-  // Low-profile Hydraulic Floor Jack & Oil Drain Catch Pan (Service Zone — Clear of Door Arcs)
+  // Low-profile Hydraulic Floor Jack & Oil Drain Catch Pan
   const jackG = new THREE.Group();
   jackG.position.set(3.28, 0, -1.65);
   jackG.rotation.y = -0.78;
@@ -848,11 +1361,11 @@ export function buildGarage(scene, renderer) {
   panG.add(oilPool);
   group.add(panG);
 
-  // ---------- 5. Real Scanned CC0 Poly Haven Garage Tools & Props (Async Streaming) ----------
+  // ---------- 7. Real Scanned CC0 Poly Haven Garage Tools & Props (Async Streaming) ----------
   const propLoader = new GLTFLoader();
   propLoader.setCrossOrigin('anonymous');
 
-  function loadAndPlaceProp(url, placements, targetHeight = null) {
+  function loadAndPlaceProp(url, placements, targetDim = null, scaleByMaxDim = false) {
     propLoader.load(
       url,
       (gltf) => {
@@ -862,8 +1375,10 @@ export function buildGarage(scene, renderer) {
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
 
+        const refDim = scaleByMaxDim ? Math.max(size.x, size.y, size.z) : size.y;
+        const scale = targetDim && refDim > 0.001 ? targetDim / refDim : 1.0;
+
         const norm = new THREE.Group();
-        const scale = targetHeight && size.y > 0.001 ? targetHeight / size.y : 1.0;
         src.scale.setScalar(scale);
         src.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
         norm.add(src);
@@ -895,70 +1410,52 @@ export function buildGarage(scene, renderer) {
     );
   }
 
-  // Real Metal Tool Chest (Back-Left beside Workbench)
   loadAndPlaceProp(POLYHAVEN_PROPS.toolChest, [
     { x: -4.85, y: 0, z: backZ + 0.56, ry: 0.04 }
   ], 1.18);
 
-  // Real Rolling Mechanic Tool Cart (Left Wall Bay + Right Wall Bay)
   loadAndPlaceProp(POLYHAVEN_PROPS.toolCart, [
     { x: leftX + 1.18, y: 0, z: -0.65, ry: 1.32 },
-    { x: W / 2 - 1.22, y: 0, z: -3.95, ry: -1.25 }
+    { x: rightX - 1.22, y: 0, z: -3.95, ry: -1.25 }
   ], 0.96);
 
-  // Real Industrial Drill Press (Back-Left Corner)
   loadAndPlaceProp(POLYHAVEN_PROPS.drillPress, [
     { x: -7.15, y: 0, z: backZ + 0.82, ry: 0.42 }
   ], 1.62);
 
-  // Real Metal Toolboxes (Workbench + Floor next to Jack)
   loadAndPlaceProp(POLYHAVEN_PROPS.toolbox, [
-    { x: 1.85, y: benchTopY, z: benchZ + 0.02, ry: -0.22 },
+    { x: 1.85, y: benchTopY, z: benchZ + 0.04, ry: -0.22 },
     { x: 3.72, y: 0, z: -2.25, ry: -0.58 }
   ], 0.28);
 
-  // Real Plastic Oil / Racing Fuel Jerrycans (Shelving Rack, Oil Drum & Right Bay)
   loadAndPlaceProp(POLYHAVEN_PROPS.jerrycan, [
     { x: rackX - 0.72, y: 0.24, z: rackZ + 0.02, ry: 0.14 },
     { x: rackX - 0.28, y: 0.24, z: rackZ - 0.02, ry: -0.18 },
     { x: rackX + 0.35, y: 1.48, z: rackZ + 0.01, ry: 0.08, s: 0.84 },
     { x: 6.95, y: 0, z: backZ + 1.15, ry: -0.45 },
-    { x: W / 2 - 0.78, y: 0, z: 3.85, ry: -1.35 },
+    { x: rightX - 0.78, y: 0, z: 3.85, ry: -1.35 },
     { x: 3.78, y: 0, z: 1.92, ry: -0.82, s: 0.85 }
   ], 0.42);
 
-  // Real Scanned Tires (Stacked & Leaning along Left & Right Bays + Front Door Flank)
+  // Scanned weathered tyres at true 0.68m diameter flanking the bays
   loadAndPlaceProp(POLYHAVEN_PROPS.tyre, [
-    { x: leftX + 0.78, y: 0, z: -4.45, ry: 0.3 },
-    { x: leftX + 0.78, y: 0.26, z: -4.45, ry: 1.1 },
-    { x: leftX + 0.78, y: 0.52, z: -4.45, ry: 2.1 },
-    { x: leftX + 0.48, y: 0.34, z: -3.55, rx: Math.PI / 2, ry: 0.15, rz: Math.PI / 2 },
-    { x: W / 2 - 0.78, y: 0, z: 0.65, ry: 0.5 },
-    { x: W / 2 - 0.78, y: 0.26, z: 0.65, ry: 1.7 },
-    { x: W / 2 - 0.78, y: 0.52, z: 0.65, ry: 2.8 },
-    { x: -6.15, y: 0, z: D / 2 - 0.82, ry: 0.2 },
-    { x: -6.15, y: 0.26, z: D / 2 - 0.82, ry: 1.4 }
-  ], 0.27);
+    { x: rightX - 1.55, y: 0, z: -5.65, ry: 0.45 },
+    { x: leftX + 1.45, y: 0, z: -5.45, ry: -0.35 }
+  ], 0.68, true);
 
-  // Real Spray Paint / Brake Cleaner / Lube Bottles (Workbench & Shelving Rack)
   loadAndPlaceProp(POLYHAVEN_PROPS.sprays, [
-    { x: -1.45, y: benchTopY, z: benchZ - 0.08, ry: 0.25 },
+    { x: -0.55, y: benchTopY, z: benchZ - 0.18, ry: 0.15 },
     { x: rackX - 0.55, y: 0.86, z: rackZ + 0.02, ry: 0.05 },
     { x: rackX + 0.42, y: 0.86, z: rackZ - 0.02, ry: -0.35 },
     { x: rackX - 0.45, y: 1.48, z: rackZ + 0.03, ry: 0.4 }
   ], 0.24);
 
-  // Real Combination Wrenches (Workbench & Hanging on Pegboard)
   loadAndPlaceProp(POLYHAVEN_PROPS.wrench, [
-    { x: -0.55, y: benchTopY + 0.004, z: benchZ + 0.14, ry: 0.42, s: 1.25 },
-    { x: -0.24, y: benchTopY + 0.004, z: benchZ + 0.10, ry: 0.78, s: 1.05 },
-    { x: 0.22, y: benchTopY + 0.004, z: benchZ + 0.15, ry: -0.35, s: 1.40 },
-    { x: -1.65, y: pegY - 0.12, z: pegZ + 0.06, rx: Math.PI / 2, ry: 0, rz: 0, s: 1.45 },
-    { x: -1.35, y: pegY - 0.08, z: pegZ + 0.06, rx: Math.PI / 2, ry: 0, rz: 0, s: 1.25 },
-    { x: -1.08, y: pegY - 0.05, z: pegZ + 0.06, rx: Math.PI / 2, ry: 0, rz: 0, s: 1.05 }
+    { x: -0.52, y: benchTopY + 0.005, z: benchZ + 0.20, ry: 0.35, s: 1.25 },
+    { x: 0.16, y: benchTopY + 0.005, z: benchZ + 0.22, ry: -0.42, s: 1.35 }
   ], null);
 
-  // ---------- 6. maHd Brand Alias: Bioluminescent Mushrooms & Drifting Fireflies ----------
+  // ---------- 8. maHd Brand Alias: Bioluminescent Mushrooms & Drifting Fireflies ----------
   const mushroomCapProfile = [
     new THREE.Vector2(0.0, 0.095),
     new THREE.Vector2(0.032, 0.092),
@@ -989,15 +1486,14 @@ export function buildGarage(scene, renderer) {
 
   const amberCapMat = new THREE.MeshStandardMaterial({
     color: '#2b1b12',
-    emissive: '#f5a623',
+    emissive: '#e8b339',
     emissiveIntensity: 1.25,
     roughness: 0.38
   });
   const amberGillMat = new THREE.MeshBasicMaterial({ color: '#ffd97d', side: THREE.DoubleSide });
 
   const cyanGlowTex = makeRadialTexture('rgba(56, 242, 200, 0.34)', 'rgba(56, 242, 200, 0)', 128);
-  const amberGlowTex = makeRadialTexture('rgba(245, 176, 65, 0.32)', 'rgba(245, 176, 65, 0)', 128);
-
+  const amberGlowTex = makeRadialTexture('rgba(232, 196, 104, 0.32)', 'rgba(232, 196, 104, 0)', 128);
   const mushroomMats = [cyanCapMat, amberCapMat];
 
   function addMushroomCluster(cx, cz, scale = 1.0, rotY = 0, useAmber = false) {
@@ -1009,15 +1505,13 @@ export function buildGarage(scene, renderer) {
     const capM = useAmber ? amberCapMat : cyanCapMat;
     const gillM = useAmber ? amberGillMat : cyanGillMat;
 
-    const specs = [
+    [
       { x: 0.0, z: 0.0, s: 1.15, tiltX: 0.08, tiltZ: -0.06 },
       { x: 0.11, z: 0.06, s: 0.82, tiltX: 0.18, tiltZ: -0.22 },
       { x: -0.09, z: 0.08, s: 0.72, tiltX: -0.14, tiltZ: 0.24 },
       { x: 0.04, z: -0.10, s: 0.58, tiltX: -0.22, tiltZ: -0.12 },
       { x: -0.13, z: -0.05, s: 0.46, tiltX: 0.12, tiltZ: 0.28 }
-    ];
-
-    specs.forEach((sp) => {
+    ].forEach((sp) => {
       const m = new THREE.Group();
       m.position.set(sp.x, 0, sp.z);
       m.rotation.set(sp.tiltX, Math.random() * Math.PI * 2, sp.tiltZ);
@@ -1039,7 +1533,6 @@ export function buildGarage(scene, renderer) {
       cl.add(m);
     });
 
-    // Subtle bioluminescent ground halo (zero dynamic PointLight cost)
     const halo = new THREE.Mesh(
       new THREE.PlaneGeometry(0.95, 0.95),
       new THREE.MeshBasicMaterial({
@@ -1052,11 +1545,9 @@ export function buildGarage(scene, renderer) {
     halo.rotation.x = -Math.PI / 2;
     halo.position.y = 0.013;
     cl.add(halo);
-
     group.add(cl);
   }
 
-  // Place organic maHd mushroom clusters along damp bay corners, drain edges & drum base
   addMushroomCluster(-1.62, 3.74, 0.92, 0.4, false);
   addMushroomCluster(1.66, 3.70, 0.78, -0.7, true);
   addMushroomCluster(7.05, -8.35, 1.32, 0.8, false);
@@ -1065,7 +1556,7 @@ export function buildGarage(scene, renderer) {
   addMushroomCluster(8.42, 2.48, 1.18, 2.1, false);
   addMushroomCluster(-3.35, -9.12, 0.85, 0.2, true);
 
-  // Drifting Glowing Fireflies (maHd Atmosphere)
+  // Drifting Glowing Fireflies
   const fireflyCount = IS_MOBILE ? 34 : 58;
   const ffPos = new Float32Array(fireflyCount * 3);
   const ffCol = new Float32Array(fireflyCount * 3);
@@ -1080,8 +1571,7 @@ export function buildGarage(scene, renderer) {
     ffPos[i * 3 + 1] = by;
     ffPos[i * 3 + 2] = bz;
 
-    // 65% warm amber-gold fireflies, 35% bioluminescent cyan-mint matching the mushrooms
-    const hex = i % 3 === 0 ? '#4af7cf' : '#ffd166';
+    const hex = i % 3 === 0 ? '#4af7cf' : '#f2c96b';
     tmpCol.set(hex);
     ffCol[i * 3] = tmpCol.r;
     ffCol[i * 3 + 1] = tmpCol.g;
@@ -1117,7 +1607,7 @@ export function buildGarage(scene, renderer) {
   fireflies.frustumCulled = false;
   group.add(fireflies);
 
-  // ---------- 7. Exposed Ceiling Steel Beams + Suspended Supercar-Bay LED Frames ----------
+  // ---------- 9. Exposed Ceiling Steel Beams + Suspended Supercar-Bay LED Frames ----------
   [-7.2, -3.6, 0, 3.6, 7.2].forEach((bz) => {
     addBox(group, W, 0.24, 0.22, darkSteelMat, 0, H - 0.12, bz);
   });
@@ -1181,9 +1671,7 @@ export function buildGarage(scene, renderer) {
     ffGeo.attributes.position.needsUpdate = true;
     ffGeo.attributes.color.needsUpdate = true;
 
-    // Gentle organic bioluminescent breathing on mushrooms
-    const glowBreath = 1.05 + 0.35 * Math.sin(animT * 1.35);
-    mushroomMats[0].emissiveIntensity = glowBreath;
+    mushroomMats[0].emissiveIntensity = 1.05 + 0.35 * Math.sin(animT * 1.35);
     mushroomMats[1].emissiveIntensity = 0.95 + 0.30 * Math.cos(animT * 1.15);
   }
 
