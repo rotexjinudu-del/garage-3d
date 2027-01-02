@@ -350,11 +350,11 @@ function createShopSignTexture(maxAnisotropy) {
 
     ctx.fillStyle = '#f4f4f5';
     ctx.font = '800 58px system-ui, -apple-system, sans-serif';
-    ctx.fillText('GARAGE LAB', 506, 134);
+    ctx.fillText('GARAGE 3D', 506, 134);
 
     ctx.fillStyle = '#38f2c8';
     ctx.font = '700 28px monospace';
-    ctx.fillText('BAY 01 // TUNER STUDIO', 508, 190);
+    ctx.fillText('PRIVATE GARAGE', 508, 190);
 
     ctx.fillStyle = '#9ca3af';
     ctx.font = '600 22px monospace';

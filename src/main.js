@@ -914,7 +914,7 @@ function loadCar(carId) {
     showToast(`Loading ${car.name}...`);
   }
   loaderFill.style.width = '5%';
-  loaderText.textContent = `Loading ${car.name}...`;
+  loaderText.textContent = `Loading...`;
 
   loader.load(
     car.model,
@@ -1617,10 +1617,10 @@ function loadCar(carId) {
       if (xhr.total > 0) {
         const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
         loaderFill.style.width = `${pct}%`;
-        loaderText.textContent = `Loading ${car.name} ${pct}%`;
+        loaderText.textContent = `Loading ${pct}%`;
       } else {
         const mb = (xhr.loaded / 1048576).toFixed(1);
-        loaderText.textContent = `Loading ${mb} MB...`;
+        loaderText.textContent = `Loading MB...`;
       }
     },
     (err) => {
