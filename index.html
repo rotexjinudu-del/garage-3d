@@ -609,6 +609,18 @@
         margin-top: 10px; font-size: 10px; letter-spacing: 0.28em;
         color: rgba(212, 212, 216, 0.48); text-transform: uppercase;
       }
+
+      .mahd-title-by span {
+        font-size: clamp(0.95rem, 2.2vw, 1.35rem);
+        letter-spacing: 0.28em; text-transform: uppercase;
+        color: #a1a1aa;
+      }
+      .mahd-splash-logo {
+        height: clamp(50px, 9.5vw, 86px);
+        width: auto; max-width: min(260px, 56vw);
+        object-fit: contain; display: block; mix-blend-mode: screen;
+        filter: drop-shadow(0 0 22px rgba(56, 242, 200, 0.32));
+      }
     </style>
   </head>
   <body>
@@ -855,7 +867,7 @@
       <div class="mahd-splash-inner">
         <div class="mahd-kicker">BAY 01 // INTERACTIVE 3D TUNER GARAGE</div>
         <h1 class="mahd-title-main">GARAGE 3D</h1>
-        <div class="mahd-title-by">by <strong>maHd</strong></div>
+        <div class="mahd-title-by"><span>by</span><img class="mahd-splash-logo" src="/mahd-logo.jpg" alt="maHd" /></div>
         <div class="mahd-lineup">
           <span class="mahd-chip">Panamera V8</span>
           <span class="mahd-chip">Mercedes W206</span>

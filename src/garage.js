@@ -170,48 +170,71 @@ function createShopSignTexture(maxAnisotropy) {
   c.height = 160;
   const ctx = c.getContext('2d');
 
-  ctx.fillStyle = '#101218';
-  ctx.fillRect(0, 0, 512, 160);
+  const drawSignBase = () => {
+    ctx.fillStyle = '#101218';
+    ctx.fillRect(0, 0, 512, 160);
 
-  for (let y = 0; y < 160; y += 2) {
-    ctx.fillStyle = `rgba(255,255,255,${0.015 + Math.random() * 0.02})`;
-    ctx.fillRect(0, y, 512, 1);
-  }
+    for (let y = 0; y < 160; y += 2) {
+      ctx.fillStyle = 'rgba(255,255,255,0.025)';
+      ctx.fillRect(0, y, 512, 1);
+    }
 
-  ctx.strokeStyle = '#383d4a';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(5, 5, 502, 150);
+    ctx.strokeStyle = '#383d4a';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(5, 5, 502, 150);
 
-  ctx.fillStyle = '#c81e3a';
-  ctx.fillRect(20, 24, 10, 112);
+    ctx.fillStyle = '#c81e3a';
+    ctx.fillRect(20, 24, 10, 112);
 
-  ctx.fillStyle = '#f4f4f5';
-  ctx.font = 'bold 56px system-ui, -apple-system, sans-serif';
-  ctx.fillText('maHd', 46, 78);
+    ctx.fillStyle = '#38f2c8';
+    ctx.font = '700 26px system-ui, -apple-system, sans-serif';
+    ctx.fillText('GARAGE LAB', 228, 72);
 
-  ctx.fillStyle = '#38f2c8';
-  ctx.font = '700 26px system-ui, -apple-system, sans-serif';
-  ctx.fillText('GARAGE LAB', 210, 74);
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '600 15px monospace';
+    ctx.fillText('BAY 01  •  TUNING, PARTS & DIAGNOSTICS', 46, 128);
 
-  ctx.fillStyle = '#9ca3af';
-  ctx.font = '600 16px monospace';
-  ctx.fillText('BAY 01  •  TUNING, PARTS & DIAGNOSTICS', 46, 122);
+    ctx.fillStyle = '#6b7280';
+    [
+      [16, 16], [496, 16], [16, 144], [496, 144]
+    ].forEach(([rx, ry]) => {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  };
 
-  ctx.fillStyle = '#6b7280';
-  [
-    [16, 16], [496, 16], [16, 144], [496, 144]
-  ].forEach(([rx, ry]) => {
-    ctx.beginPath();
-    ctx.arc(rx, ry, 4, 0, Math.PI * 2);
-    ctx.fill();
-  });
+  drawSignBase();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAnisotropy;
+
+  const logoImg = new Image();
+  logoImg.crossOrigin = 'anonymous';
+  logoImg.onload = () => {
+    drawSignBase();
+    const maxW = 168;
+    const maxH = 74;
+    const ratio = Math.min(maxW / (logoImg.width || 1), maxH / (logoImg.height || 1));
+    const dw = Math.round((logoImg.width || 1) * ratio);
+    const dh = Math.round((logoImg.height || 1) * ratio);
+    const dx = 44 + Math.round((maxW - dw) * 0.5);
+    const dy = 22 + Math.round((maxH - dh) * 0.5);
+
+    ctx.save();
+    // Knock out black box automatically if logo is a non-transparent JPEG
+    if (/\.jpe?g$/i.test('/mahd-logo.jpg')) {
+      ctx.globalCompositeOperation = 'screen';
+    }
+    ctx.drawImage(logoImg, dx, dy, dw, dh);
+    ctx.restore();
+    tex.needsUpdate = true;
+  };
+  logoImg.src = '/mahd-logo.jpg';
+
   return tex;
 }
-
 function createDrumLabelTexture(maxAnisotropy) {
   const c = document.createElement('canvas');
   c.width = 512;
